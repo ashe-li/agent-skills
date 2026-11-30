@@ -15,6 +15,8 @@
 | `doc-updater.md` | 文件同步（README/docs/CODEMAPS），輸出變更 Manifest | 程式碼變更後需同步文件，且需要主模型事後逐條驗證 | `/update` Step 1 |
 | `tdd-guide.md` | TDD 紅－綠－重構引導，80% 覆蓋率門檻 | 新功能或修 bug 前缺測試覆蓋，需要先寫失敗測試再實作 | `/design` Step 1 資源盤點列出、Step 3 計畫步驟視需要引用 |
 | `readonly-verifier.md` | 唯讀驗收員，fresh-context 事實查核、PR／部署驗收 | 需要「驗證不自驗」的第二雙眼睛；派工 prompt 需指定證據目錄與引用使用者原話 | `/rca` 硬規則 1 與 Step 3 |
+| `Explore.md` | 唯讀搜尋定位，覆寫內建 Explore，預設 Haiku | 找檔、找符號、找設定；範圍模糊或跨多命名慣例時呼叫帶 `model: "sonnet"` 升級 | `/dispatch-loop` 型態微調「搜尋定位」 |
+| `log-reader.md` | 讀測試輸出與 log，逐筆回報失敗，Haiku | 跑完測試或拿到 CI／執行 log 後，只需要失敗清單、不需要根因判斷 | `/dispatch-loop` 角色分工 Haiku 列 |
 | `headed-verifier.md` | Headed 驗收員，真實瀏覽器（CLI）視覺與行為驗收，非 GET 請求逐筆記錄 | UI 或行為變更需要 headed 驗收；派工 prompt 需引用使用者原話並明文授權（或不授權）寫入型驗收 | `/pr-evidence-comment` Step 1、`/verify-change` Step 4 |
 
 選錯定義檔的常見徵兆：把「審查」誤派成「更新」（doc-reviewer 只讀不寫，doc-updater 才會 Edit 檔案）、把「分診」誤派成「審查」（complexity-triage 只做影響面粗估，不做逐項 PASS/FAIL）。
@@ -24,7 +26,7 @@
 一律經 `general-purpose` + 明確 prompt 引用定義檔內容執行，不直呼定義檔的 `name` 當 `subagent_type`：
 
 ```
-Agent(subagent_type="general-purpose", model="sonnet")  # model 取自定義檔 frontmatter（doc-reviewer/doc-updater/tdd-guide=sonnet、complexity-triage=haiku）
+Agent(subagent_type="general-purpose", model="sonnet")  # model 取自定義檔 frontmatter（doc-reviewer/doc-updater/tdd-guide=sonnet、complexity-triage／log-reader=haiku）
 ```
 
 prompt 需包含：「依 agents/<name>.md 的定義與檢查清單執行 <任務>」+ 呼叫方傳入的 context。例如審查計畫時：「依 agents/doc-reviewer.md 的定義與檢查清單執行審查」+ Step 3 產出的完整計畫內容。
@@ -43,6 +45,15 @@ prompt 需包含：「依 agents/<name>.md 的定義與檢查清單執行 <任�
 - **未註冊時降級**：走 `general-purpose` 加定義引用，此時 frontmatter 的 `tools` 不會被套用，回報第一行必須標明「白名單未生效」。
 - **強制力邊界**：工具白名單由 harness 強制，但只擋得掉 Write 與 Edit 兩個工具；Bash 仍能寫檔。定義檔內其餘限制（不執行任何 rm、憑證邊界、驗收基準取使用者原話、多輪上限；headed-verifier 另有寫入攔截、非 GET 紀錄、寫入型驗收授權）全是提示，不是機械強制。集中成一份定義換掉的是「每次派工重寫限制」，不是「不會越權」，不要把它描述成機械化防越權。
 - 撞名禁令仍適用於其他定義檔；`readonly-verifier`、`headed-verifier` 的註冊是刻意為之，不算直呼舊 ECC 定義。
+
+### `Explore.md`、`log-reader.md`：註冊後才省得到錢
+
+這兩份的用處是讓 frontmatter 的 `model: haiku` 生效，所以同樣要 symlink 進 `~/.claude/agents/` 註冊，再以 `subagent_type="Explore"`、`subagent_type="log-reader"` 派工。
+
+- **`Explore.md` 會覆寫內建 Explore。** 依 [官方文件](https://code.claude.com/docs/en/sub-agents)，user 層同名定義優先於內建版本並保留自己的 `model`。內建 Explore 不帶 `model` 時跟著主對話的模型走；註冊後，沒帶 `model` 的 Explore 派工一律落在 Haiku。
+- **升級不必改定義**：Agent tool 呼叫時帶的 `model` 參數優先於 frontmatter，範圍模糊時帶 `model: "sonnet"` 即可。
+- **未註冊時**：照舊走內建 Explore 或 `general-purpose`，並在呼叫時明帶 `model: "haiku"`；效果相同，只是靠每次記得帶。
+- 這兩份不靠工具白名單限權，白名單沒生效不需要在回報標註。
 
 ## Step 3 — When to Use：驗收
 

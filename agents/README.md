@@ -51,9 +51,11 @@ prompt 需包含：「依 agents/<name>.md 的定義與檢查清單執行 <任�
 這兩份的用處是讓 frontmatter 的 `model: haiku` 生效，所以同樣要 symlink 進 `~/.claude/agents/` 註冊，再以 `subagent_type="Explore"`、`subagent_type="log-reader"` 派工。
 
 - **`Explore.md` 會覆寫內建 Explore。** 依 [官方文件](https://code.claude.com/docs/en/sub-agents)，user 層同名定義優先於內建版本並保留自己的 `model`。內建 Explore 不帶 `model` 時跟著主對話的模型走；註冊後，沒帶 `model` 的 Explore 派工一律落在 Haiku。
+- **先確認沒有優先序更高的同名定義**：專案層 `.claude/agents/` 的同名定義優先於 user 層 `~/.claude/agents/`（優先序見[官方文件](https://code.claude.com/docs/en/sub-agents)）。專案若已有自己的 `Explore`，user 層這份不會被載入，沒帶 `model` 的派工就照那份的設定。
 - **升級不必改定義**：Agent tool 呼叫時帶的 `model` 參數優先於 frontmatter，範圍模糊時帶 `model: "sonnet"` 即可。
-- **未註冊時**：照舊走內建 Explore 或 `general-purpose`，並在呼叫時明帶 `model: "haiku"`；效果相同，只是靠每次記得帶。
-- 這兩份不靠工具白名單限權，白名單沒生效不需要在回報標註。
+- **例外：強制單一模型**：設了 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` 時，所有 subagent 都跑 `CLAUDE_CODE_SUBAGENT_MODEL` 指定的模型，frontmatter 與呼叫時的 `model` 都不生效，這兩份的 Haiku 預設和上面的升級方式都不成立。
+- **未註冊時**：照舊走內建 Explore 或 `general-purpose`，並在呼叫時明帶 `model: "haiku"`。這樣只換到同一個模型，不會載入定義檔的指示；需要定義檔的行為（例如 log-reader 只回報失敗清單、不診斷）時，prompt 要附上定義內容或引用路徑，做法同上方 Step 2。
+- **強制力**：兩份的工具白名單同樣只擋得掉 Write 與 Edit，Bash 仍能寫檔，「只讀」「不改檔」是提示，見各定義檔的「強制力邊界」。
 
 ## Step 3 — When to Use：驗收
 

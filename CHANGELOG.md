@@ -7,7 +7,7 @@
 ### Added
 - **`agents/Explore.md`：覆寫內建 Explore，預設跑 Haiku**。內建 Explore 跟著主對話的模型走（主對話是 Fable 時落在 Opus），規則雖要求每次派工明帶 `model: "haiku"`，2026-11 實際派出的 Explore 只有 1 次落在 Haiku。依官方文件，user 層同名定義會優先於內建版本並保留自己的 `model`；symlink 進 `~/.claude/agents/` 後，沒帶 `model` 的搜尋派工就落在 Haiku，範圍模糊時呼叫帶 `model: "sonnet"` 仍可升級。
 - **`agents/log-reader.md`：讀測試輸出與 log、逐筆回報失敗的 Haiku agent**。改寫自官方〈Which Claude model should you build with〉的 `log-reader` 範例；可以照原樣跑派工 prompt 明列的測試或 lint 指令，不加會寫檔的旗標，不診斷根因。`/dispatch-loop` 角色分工的 Haiku 列改為指向它。
-- `agents/README.md` 補兩份定義的用途與註冊方式。
+- `agents/README.md` 補兩份定義的用途與註冊方式，以及三個例外：專案層同名定義優先、`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` 時 `model` 設定全部不生效、未註冊時帶 `model` 只換模型不載入指示。
 
 ## [v3.8.0] - 2026-11-20
 

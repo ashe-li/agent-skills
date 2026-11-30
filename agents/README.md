@@ -15,7 +15,7 @@
 | `doc-updater.md` | 文件同步（README/docs/CODEMAPS），輸出變更 Manifest | 程式碼變更後需同步文件，且需要主模型事後逐條驗證 | `/update` Step 1 |
 | `tdd-guide.md` | TDD 紅－綠－重構引導，80% 覆蓋率門檻 | 新功能或修 bug 前缺測試覆蓋，需要先寫失敗測試再實作 | `/design` Step 1 資源盤點列出、Step 3 計畫步驟視需要引用 |
 | `readonly-verifier.md` | 唯讀驗收員，fresh-context 事實查核、PR／部署驗收 | 需要「驗證不自驗」的第二雙眼睛；派工 prompt 需指定證據目錄與引用使用者原話 | `/rca` 硬規則 1 與 Step 3 |
-| `Explore.md` | 唯讀搜尋定位，覆寫內建 Explore，預設 Haiku | 找檔、找符號、找設定；範圍模糊或跨多命名慣例時呼叫帶 `model: "sonnet"` 升級 | `/dispatch-loop` 型態微調「搜尋定位」 |
+| `Explore.md` | 唯讀搜尋定位，覆寫內建 Explore，預設 Haiku；工具只有 Read／Grep／Glob | 找檔、找符號、找設定，應要求說明呼叫路徑；範圍模糊或跨多命名慣例時呼叫帶 `model: "sonnet"` 升級；要查 git 歷史改派有 Bash 的 agent | `/dispatch-loop` 型態微調「搜尋定位」 |
 | `log-reader.md` | 讀測試輸出與 log，逐筆回報失敗，Haiku | 跑完測試或拿到 CI／執行 log 後，只需要失敗清單、不需要根因判斷 | `/dispatch-loop` 角色分工 Haiku 列 |
 | `headed-verifier.md` | Headed 驗收員，真實瀏覽器（CLI）視覺與行為驗收，非 GET 請求逐筆記錄 | UI 或行為變更需要 headed 驗收；派工 prompt 需引用使用者原話並明文授權（或不授權）寫入型驗收 | `/pr-evidence-comment` Step 1、`/verify-change` Step 4 |
 
@@ -55,7 +55,8 @@ prompt 需包含：「依 agents/<name>.md 的定義與檢查清單執行 <任�
 - **升級不必改定義**：Agent tool 呼叫時帶的 `model` 參數優先於 frontmatter，範圍模糊時帶 `model: "sonnet"` 即可。
 - **例外：強制單一模型**：設了 `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` 時，所有 subagent 都跑 `CLAUDE_CODE_SUBAGENT_MODEL` 指定的模型，frontmatter 與呼叫時的 `model` 都不生效，這兩份的 Haiku 預設和上面的升級方式都不成立。
 - **未註冊時**：照舊走內建 Explore 或 `general-purpose`，並在呼叫時明帶 `model: "haiku"`。這樣只換到同一個模型，不會載入定義檔的指示；需要定義檔的行為（例如 log-reader 只回報失敗清單、不診斷）時，prompt 要附上定義內容或引用路徑，做法同上方 Step 2。
-- **強制力**：兩份的工具白名單同樣只擋得掉 Write 與 Edit，Bash 仍能寫檔，「只讀」「不改檔」是提示，見各定義檔的「強制力邊界」。
+- **強制力**：`Explore.md` 沒有 Bash，唯讀由 harness 強制（註冊後才生效）。`log-reader.md` 要跑測試，必須有 Bash，所以和 verifier 一樣只擋得掉 Write 與 Edit，「不改檔」是提示。
+- **`tools` 裡的 `Bash(<樣式>)` 不會限制指令**：2026-11-30 實測，subagent 定義寫 `tools: Read, Grep, Glob, Bash(git log:*), Bash(ls:*)`，派工後 `touch` 照樣建檔成功。要讓 agent 真正唯讀，只能把 Bash 整個拿掉。
 
 ## Step 3 — When to Use：驗收
 

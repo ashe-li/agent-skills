@@ -18,6 +18,13 @@
 #   worktree-cleanup.sh --fetch --apply                  # 實際移除判定為 remove 的 worktree
 #   worktree-cleanup.sh --fetch --apply --kill-blockers  # 連佔用行程一起 kill
 #   worktree-cleanup.sh --root <dir>                     # 覆寫找主 repo 的根目錄（預設 ~/Documents）
+#   worktree-cleanup.sh --fetch --apply --only <path> [--only <path> ...]
+#                                                        # 只動使用者核准過的路徑（完整字串比對，可重複）
+#
+# --only 的用途：--apply 會重新判定，dry-run 之後才 merge 的 PR 會被多刪（2026-12-01 多刪了
+# PR 8592）。帶 --only 時，判定為 remove 但不在清單內的路徑一律略過並列出；清單內但這次不再
+# 判定為 remove 的路徑只警告、不動。不帶 --only 行為不變（全部判定為 remove 的都刪）。
+# 來源：worktree-cleanup-apply-rejudges-so-diff-against-approved-dryrun-set.md
 #
 # 硬規則（違反過會出事，不要改）：
 #   1. 只移除 worktree 目錄，永遠不刪 branch。2026-08-04 全機 sweep 誤清了一個含未推送
@@ -42,6 +49,7 @@ set -euo pipefail
 
 ROOT="${HOME}/Documents"
 APPLY=0; DO_FETCH=0; DO_DU=0; KILL_BLOCKERS=0
+ONLY_LIST=""   # --only 累積的路徑，換行分隔（路徑可含空白，所以不用空白分隔）
 
 # 算 rev-list 要列舉所有可能的 base：base 不是 master/main 的 repo 存在（trends-app 用 dev-v2）。
 # 漏列會把已 merge 的誤判成未 merge（保守方向，可接受），但只列一條就會整個判不準。
@@ -57,6 +65,9 @@ while [ $# -gt 0 ]; do
     --root)
       [ -n "${2:-}" ] || { echo "--root 需要一個目錄路徑" >&2; exit 1; }
       ROOT="$2"; shift ;;
+    --only)
+      [ -n "${2:-}" ] || { echo "--only 需要一個 worktree 路徑" >&2; exit 1; }
+      ONLY_LIST="${ONLY_LIST}${2}"$'\n'; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; exit 0 ;;
     *) echo "未知參數：$1" >&2; exit 1 ;;
   esac
@@ -354,6 +365,26 @@ if [ "$APPLY" -eq 0 ]; then
   echo
   echo "以上為 dry-run。要實際移除請加 --fetch --apply（會逐一列出具體路徑，不用萬用字元）。"
   exit 0
+fi
+
+# --only：把 apply 時重新判定出的清單收斂回使用者核准過的集合。完整字串比對，不用萬用字元。
+if [ -n "$ONLY_LIST" ]; then
+  printf '%s' "$ONLY_LIST" > "$TMP/only.txt"
+  : > "$TMP/removable_only.txt"
+  while IFS=$'\t' read -r wt parent branch; do
+    if grep -qxF -- "$wt" "$TMP/only.txt"; then
+      printf '%s\t%s\t%s\n' "$wt" "$parent" "$branch" >> "$TMP/removable_only.txt"
+    else
+      echo "略過（重新判定為 remove，但不在 --only 核准清單內）：$wt  [$branch]"
+    fi
+  done < "$removable_list"
+  cut -f1 "$removable_list" > "$TMP/removable_paths.txt"   # 先落檔：grep -q 提早結束會讓 pipefail 誤判
+  while IFS= read -r a; do
+    [ -n "$a" ] || continue
+    grep -qxF -- "$a" "$TMP/removable_paths.txt" || echo "警告：--only 指定的路徑這次不是 remove，未處理：$a" >&2
+  done < "$TMP/only.txt"
+  cp "$TMP/removable_only.txt" "$removable_list"
+  n_remove=$(wc -l < "$removable_list" | tr -d ' ')
 fi
 
 [ "$n_remove" -eq 0 ] && { echo "沒有可移除的項目。"; exit 0; }

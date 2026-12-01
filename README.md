@@ -79,9 +79,11 @@ agent-skills 只放引擎與流程；驗證 profile、checklist、既往 RCA 等
 /notion-report <URL>       # 把成果寫回 Notion（API 優先，指定收件對象）
 /worktree                  # 列出所有 worktree 狀態
 /worktree create <name>    # 建立新 worktree
-/worktree cleanup          # 清理已 merge 的 worktree（單 repo 互動）
+/worktree cleanup          # 跨 repo（全機）清理已 merge 的 worktree；別名 clean／clear／清理／清除
+/worktree cleanup --here   # 只清當前 repo（互動）
 scripts/worktree-cleanup.sh                 # 跨 repo 批次盤點，dry-run（預設）
 scripts/worktree-cleanup.sh --fetch --apply # 跨 repo 實際清理（只刪目錄、不刪 branch）
+scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的路徑
 /plan-archive              # 歸檔已完成的 plan
 /evidence-check <技術決策>     # 四維度獨立證據查驗（single-shot）
 /handoff                   # 產出跨 context 接手 prompt（適用 compact 前/換機器/開新 session）
@@ -261,7 +263,7 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 |--------|------|
 | `status`（預設） | 列出所有 worktree + PR 狀態 + 磁碟用量 |
 | `create <name>` | 建立新 worktree |
-| `cleanup` | 清理已 merge/closed PR 的 worktree |
+| `cleanup`（別名 `clean`／`clear`／`清理`／`清除`） | 預設跨 repo 清理已 merge/closed PR 的 worktree；`--here` 只清當前 repo；無法辨識的子指令改走 status |
 | `prune` | 清理孤立 metadata |
 
 - Repo-agnostic：自動偵測 repo 名稱

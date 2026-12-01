@@ -259,6 +259,25 @@ class ApplyTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertTrue(self.world.paths["det_pushed"].exists())
 
+    def test_only_limits_apply_to_approved_paths(self) -> None:
+        w = self.world
+        # 核准清單只含 det_pushed；merged 也判定為 remove，但沒被核准，必須留下
+        result = w.run("--fetch", "--apply", "--only", str(w.paths["det_pushed"]))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(w.paths["det_pushed"].exists())
+        self.assertTrue(w.paths["merged"].exists())
+        self.assertIn("不在 --only 核准清單內", result.stdout)
+        self.assertIn(str(w.paths["merged"]), result.stdout)
+
+    def test_only_with_non_removable_path_warns_and_keeps(self) -> None:
+        w = self.world
+        result = w.run("--fetch", "--apply", "--only", str(w.paths["det_dirty"]))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(w.paths["det_dirty"].exists())
+        self.assertIn("這次不是 remove", result.stderr)
+        self.assertTrue(w.paths["det_pushed"].exists())
+        self.assertTrue(w.paths["merged"].exists())
+
 
 if __name__ == "__main__":
     unittest.main()

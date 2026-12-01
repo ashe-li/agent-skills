@@ -1,8 +1,8 @@
 ---
 name: worktree
-description: Git worktree 生命週期管理 — 建立、列出狀態（含 PR 進度）、清理已 merge 的 worktree
+description: Git worktree 生命週期管理 — 建立、列出狀態（含 PR 進度）、清理已 merge 的 worktree。cleanup（含 clean／clear／清理／清除）預設跨 repo 全機盤點，加 --here 才只清當前 repo
 allowed-tools: Bash, AskUserQuestion
-argument-hint: [status|create <name>|cleanup|prune]
+argument-hint: "[status|create <name>|cleanup [--here]|prune]"
 ---
 
 # /worktree — Git Worktree 生命週期管理
@@ -11,14 +11,22 @@ argument-hint: [status|create <name>|cleanup|prune]
 
 ## 子指令解析
 
-從 `$ARGUMENTS` 判斷子指令：
+從 `$ARGUMENTS` 的第一個詞判斷子指令（英文不分大小寫）：
 
 | 輸入 | 子指令 |
 |------|--------|
 | （空）或 `status` | status |
 | `create <name>` | create |
-| `cleanup` | cleanup |
+| `cleanup`、`clean`、`clear`、`清理`、`清除` | cleanup（預設跨 repo；`--here` 只清當前 repo） |
 | `prune` | prune |
+
+**不在表裡的輸入，不准自己猜意圖。** 一律當成 status 執行，並在輸出最前面加一行：
+
+```
+無法辨識子指令「<輸入>」，已改走 status。可用子指令：status、create <name>、cleanup [--here]（別名 clean／clear／清理／清除）、prune
+```
+
+使用者說「清 worktree」「clear worktree」幾乎都是指**全機**，不是當前 repo；別名都導向 cleanup 的跨 repo 流程。
 
 ---
 
@@ -72,7 +80,7 @@ Path                                    Branch                          PR      
 ~/Documents/<repo>-<name2>              feat/<name2>                    #1234   MERGED   1.8G
 .claude/worktrees/<name3>               worktree-<name3>                #5678   OPEN     800M  [legacy]
 
-Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`
+Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`（全機）或 `/worktree cleanup --here`（只清當前 repo）
 ```
 
 > Tip 行只在有可清理 worktree 時顯示。
@@ -117,10 +125,47 @@ Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`
 
 ## cleanup
 
-自動偵測並清理已 merge/closed PR 的 worktree。
+自動偵測並清理已 merge/closed PR 的 worktree。**預設跨 repo（全機）**；`cleanup --here` 才只清當前 repo。
 
-**單一 repo（互動式）**：依下列步驟由 skill 執行；
-**跨 repo 批次**：直接呼叫 `~/Documents/agent-skills/scripts/worktree-cleanup.sh`（腳本在 agent-skills repo 根目錄，不在本 skill 目錄下；dry-run 預設；`--fetch --apply` 才動作；`--du` 加算磁碟用量；`--kill-blockers` 連佔用行程一起清；`--root` 覆寫找主 repo 的根目錄；worktree 從各主 repo 的 `git worktree list --porcelain` 列出，在 ROOT 外、第三層巢狀、detached HEAD 都涵蓋，目錄已不存在的列為 orphan 只提示 prune）。該腳本除了 PR 狀態與工作區乾淨，還會驗「有無未推送 commit」與「有無行程以該 worktree 為 cwd」，並且**永遠不刪 branch**；用法與硬規則見腳本檔頭註解。
+背景：曾有一次「clear worktree」只清了當前 repo 的 1 個，全機其實有 93 個、其中 25 個可清。
+
+### 預設：跨 repo（呼叫腳本）
+
+腳本是 `~/Documents/agent-skills/scripts/worktree-cleanup.sh`（在 agent-skills repo 根目錄，不在本 skill 目錄下）。**先讀它的檔頭註解**，了解旗標與硬規則：dry-run 預設；`--fetch --apply` 才動作；`--only <path>`（可重複）限定 apply 只動核准過的路徑；`--du` 加算磁碟用量；`--kill-blockers` 連佔用行程一起清；`--root` 覆寫找主 repo 的根目錄。腳本除了 PR 狀態與工作區乾淨，還驗「有無未推送 commit」與「有無行程以該 worktree 為 cwd」，並且**永遠不刪 branch**。不需要先 cd 到任何 repo。
+
+**步驟：**
+
+1. **dry-run**：`bash ~/Documents/agent-skills/scripts/worktree-cleanup.sh`（不加 `--apply`；要磁碟用量再加 `--du`）。腳本若以 exit 3 中止（PR 查詢整排失敗），先修 gh 認證再跑，不要把壞掉的清單交給使用者。
+2. **整理成表格**給使用者看，欄位：
+
+   | 動作 | PR 狀態 | 路徑 | branch | 未推送 | 標記 | PR | 最後 commit | 備註 |
+   |------|---------|------|--------|--------|------|----|-------------|------|
+
+   「標記」對應腳本的 `dirty`／`blocked`／`squash-fp`／`remote=N`；`skip-*` 與 `keep` 在備註寫原因。先講總數（例如「共 93 個，判定可移除 25」），表格以 `remove` 列為主，保留的依 repo 分群摘要即可，不必逐列貼。
+3. **AskUserQuestion 確認**要清哪些（全部 remove、依 repo 挑、或取消）。使用者核准的路徑集合就是「核准清單」。
+4. **apply**：`bash ~/Documents/agent-skills/scripts/worktree-cleanup.sh --fetch --apply --only <路徑1> --only <路徑2> ...`，每個核准路徑一個 `--only`（完整字串，不用萬用字元）。需要時才加 `--kill-blockers`（先告知使用者有哪些行程會被 kill）。
+5. **對帳**：把 apply 實際輸出的 `[OK]` 清單與核准清單逐條比對，報告「核准 N、實際移除 M」。
+   - 帶 `--only` 時，apply 重新判定出、但不在核准清單的路徑會被略過並印出「略過（…不在 --only 核准清單內）」，把這些列給使用者，它們是 dry-run 之後才變成可清的（例如剛 merge 的 PR），留給下一輪。
+   - 若沒帶 `--only`（舊版腳本或手動呼叫），apply 會重新判定，可能多刪 dry-run 之後才 merge 的 worktree（曾多刪 1 個 PR 8592）。多出來的項目一定要明確告訴使用者。
+   - 核准清單內但沒被移除的（`[失敗]`、警告「這次不是 remove」），逐條說明原因。
+   - branch 一律保留；誤刪時 branch ref 是唯一的救命索。
+
+   背景：KB `worktree-cleanup-apply-rejudges-so-diff-against-approved-dryrun-set`。
+
+### 沒有 remote 的 repo（狀態 `local`）
+
+repo 沒有 remote 時，PR 查不到、未推送數算不出來（`?`），腳本標 `local` 並**一律保留**。這類 worktree 不代表不能清，改對照本地 base 判定（唯讀指令）：
+
+1. 找本地 base：`git -C <主repo> symbolic-ref --short HEAD`
+2. `git rev-list --count <base>..<branch>`：0 代表 tip 已在 base 上。
+3. 大於 0 時 `git cherry <base> <branch>`：每行都是 `-` 代表 patch 已以 squash 或 cherry-pick 進 base。
+4. 堆疊式 branch（s0 → s1 → …）的下層：用 `git branch --contains <sha>` 看 tip 是否被另一條本地 branch 包含，是的話移除下層 worktree 也不會遺失 commit。
+
+**為什麼可以放心移除**：`git worktree remove` 不刪 branch，只要 branch ref 還在，commit 就還在。乾淨的 branch worktree 移除不會遺失任何 commit。真正會遺失的只有兩種：沒 commit 的修改（dirty），以及 detached HEAD 上沒被任何 branch 包含的 commit（要先確認 `git branch --contains HEAD` 有結果，或 `git cherry` 判定已在 base 上）。dirty 的內容要看實際 diff，不要只看行數；worktree 裡有 `??` 未追蹤檔時，「branch 已 merge」不代表成果都 commit 了，先看那些檔案是什麼。
+
+`local` 的 worktree 由主模型照上面步驟判定後，把判定結果併入同一張表讓使用者核准，再用 `git worktree remove <path>`（逐一、具體路徑）處理；腳本本身不會移除它們。背景：KB `worktree-cleanup-no-remote-repo-judge-by-local-base-and-branch-ref-safety`。
+
+### `cleanup --here`：只清當前 repo（互動式）
 
 **步驟：**
 

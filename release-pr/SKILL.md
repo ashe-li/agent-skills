@@ -31,7 +31,7 @@ gh api repos/<repo>/compare/<base>...<head> \
 
 **Step 2–2.5 是否委派**——下列任一成立，就派**一個** agent（`subagent_type: "general-purpose"`、`model: "sonnet"`）全包分類、四項查核與 ledger；都不成立則主對話自己做：
 
-1. **大型批次**：>20 commits 或 >40 檔，與主對話是哪個模型無關。
+1. **大型批次**：>20 commits 或 >200 檔，與主對話是哪個模型無關。
 2. **主對話模型的層級高於 Sonnet（Opus、Fable）**，且批次超過 3 commits 或超過 3 檔。不確定主對話是哪個模型時，當作高於 Sonnet。
 
 委派時主對話只做 Step 0、Step 1 的 commit 標題清單（第一個指令）、量規模、讀回 ledger 檔，接著進 Step 3；完整 commit message 與 patch 由 agent 撈，主對話不撈。
@@ -47,7 +47,7 @@ gh api repos/<repo>/compare/<base>...<head> \
 - **agent 回報不合格時**（漏列、格式不符、判定與它自己貼的輸出矛盾）：照 [`/dispatch-loop`](../dispatch-loop/SKILL.md) 的「升級階梯」與既有停損處理，本 skill 不另立重試次數。
 - Agent tool 的 `model` 參數只收 alias，不能傳完整模型 ID（見 [`agents/README.md`](../agents/README.md)）。
 
-上面的門檻（3 commits／3 檔、20 commits／40 檔）與模型選擇都是起跳點，尚未量測；量法見 [`/dispatch-loop`](../dispatch-loop/SKILL.md) 的「何時不用本模式」。
+上面的門檻（3 commits／3 檔、20 commits／200 檔）與模型選擇都是起跳點，尚未量測；量法見 [`/dispatch-loop`](../dispatch-loop/SKILL.md) 的「何時不用本模式」。
 
 ## Step 0：取得目標 PR
 

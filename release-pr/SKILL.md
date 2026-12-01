@@ -21,11 +21,20 @@ argument-hint: [PR 號碼或 PR URL]
 |---|---|---|
 | Step 2.5 ledger 格式 | 只留總表，每條附一行證據指令與關鍵輸出，不寫小節 | 總表加每條一個小節 |
 | `claim_schema.py lint` | 不跑 | 跑 |
-| 檔案聯集比對 | 改用一次 `gh pr list --base <head> --state merged`，把上次 release PR merge 之後合進 head 的 PR 枚舉出來 | 每個 PR 的檔案聯集與 compare 逐項對帳 |
+| 檔案聯集比對 | 改用表下的枚舉指令，列出上次 release PR merge 之後合進 head 的 PR | 每個 PR 的檔案聯集與 compare 逐項對帳 |
 | 委派 agent 的 prompt | 寫明「5 分鐘內交回」，查核只做三件事：批次內自我修正、否定式敘述、prefix 與檔案範圍是否矛盾 | 四項查核加 ledger 全文 |
 | Step 3.5 fixtures 自檢 | 只列命中的 fixture，沒有命中就寫一行「fixtures 自檢：無命中」 | 每條 fixture 一列 |
 | Step 4.5 驗收 | 不派 fresh-context agent；主對話把每條 bullet 對回 ledger 編號，確認沒有 ledger 以外的說法、也沒有用到「無法佐證」的條目 | 另派 fresh-context agent 重跑全部證據指令 |
 | Step 5 讀回 | 照跑，這一步是精簡模式唯一的外部證據 | 照跑 |
+
+精簡模式的枚舉指令（以上次同 base／head 的 release PR merge 時間為界；`--limit 200` 避開 `gh pr list` 預設只回 30 筆）：
+
+```bash
+LAST=$(gh pr list --repo <repo> --state merged --base <base> --head <head> --limit 1 \
+  --json mergedAt --jq '.[0].mergedAt')
+gh pr list --repo <repo> --state merged --base <head> --search "merged:>$LAST" --limit 200 \
+  --json number,title,mergedAt --jq '.[] | "\(.number)\t\(.mergedAt)\t\(.title)"'
+```
 
 不論哪個模式都保留：證據只取自 diff，不取自 commit message；「無法佐證」的說法不進 body；批次內自我修正不列為 Bug Fix。
 
@@ -73,7 +82,7 @@ gh api repos/<repo>/compare/<base>...<head> \
 
 - 引數有給 PR 號碼 / URL → 用它。
 - 沒給 → `gh pr list --repo <repo> --state open` 找出 head 為 hotfix/develop/release 的 release PR；若多筆，用 AskUserQuestion 讓使用者選。**要同時比對 base**：`hotfix → develop` 的回合 PR 不是 release PR。
-- 沒有 open 的 release PR，且使用者要「開」release PR → 照該 repo 過去 release PR 的 head 慣例（`gh pr list --state merged --base master --limit 5`）決定 head，Step 5 改用 `gh pr create --base <base> --head <head> --title ... --body-file ...` 建立。
+- 沒有 open 的 release PR，且使用者要「開」release PR → 走**建立路徑**：照該 repo 過去 release PR 的 head 慣例（`gh pr list --repo <repo> --state merged --base master --limit 5`）決定 head。下方 `gh pr view <PR>` 只適用於已存在的 PR，建立路徑略過；Step 1 起一律用 `<base>...<head>` 的 compare，Step 4.5 的 base/head 改以 `gh api repos/<repo>/compare/<base>...<head>` 現查，Step 5 用 `gh pr create` 建立並從輸出取 PR 號碼做讀回。
 - repo 從引數 URL 推斷，或當前目錄 `gh repo view --json nameWithOwner`。
 
 ```bash
@@ -225,7 +234,9 @@ body 字元數應隨改動規模**次線性**成長。既有房規（2026-09-06 
 - 從 Features + 重大 Improvements 抽 3-5 個主軸，用頓號連接。
 - 若使用者偏好版本號 / 日期，可改 `Release YYYY-MM-DD：…`（不確定時用 AskUserQuestion 問一次，之後沿用偏好）。
 
-## Step 4.5：寫回前的擋門（完整模式強制；精簡模式見上方「執行模式」）
+## Step 4.5：寫回前的擋門（強制）
+
+精簡模式不派下方的 fresh-context agent，改由主對話對表，見上方「執行模式」。
 
 Step 3、4 的 title + body 進 Step 5 之前，派一個 **fresh-context** `Agent`（`subagent_type: "general-purpose"`，需 Bash 跑 `gh`/`git`；`model: "sonnet"`，大型批次 `model: "opus"`，見「模型路由」）重跑一次 Step 2.5 的四個查核——不是新規則，是換一個沒看過草稿產生過程的人重驗一次（核心紀律 #2「驗證不自驗」；Step 2.5 的 agent 只在符合委派條件時才派，且屬產出前自查）。Step 2.5 有委派時，驗收員必須是另外新派的 agent，不可續用產 ledger 的那一個。
 
@@ -249,6 +260,13 @@ Step 3、4 的 title + body 進 Step 5 之前，派一個 **fresh-context** `Age
 ```bash
 gh pr edit <PR> --repo <repo> --title "<title>" --body-file /tmp/release-body.md
 gh pr view <PR> --repo <repo> --json title,body --jq '.title, .body'
+```
+
+建立路徑（Step 0）改用：
+
+```bash
+URL=$(gh pr create --repo <repo> --base <base> --head <head> --title "<title>" --body-file /tmp/release-body.md)
+gh pr view "${URL##*/}" --repo <repo> --json title,body,baseRefName,headRefName --jq '.title, .baseRefName, .headRefName, .body'
 ```
 
 務必 `gh pr view` 比對標題與 body 實際生效（tool success ≠ 已生效）。

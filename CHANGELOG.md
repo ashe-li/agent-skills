@@ -9,6 +9,9 @@
 - **`agents/log-reader.md`：讀測試輸出與 log、逐筆回報失敗的 Haiku agent**。改寫自官方〈Which Claude model should you build with〉的 `log-reader` 範例；可以照原樣跑派工 prompt 明列的測試或 lint 指令，不加會寫檔的旗標，不診斷根因。`/dispatch-loop` 角色分工的 Haiku 列改為指向它。
 - `agents/README.md` 補兩份定義的用途與註冊方式，以及三個例外：專案層同名定義優先、`CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` 時 `model` 設定全部不生效、未註冊時帶 `model` 只換模型不載入指示。
 
+### Changed
+- **`/release-pr` 的「大型批次」檔案數門檻從 >40 檔放寬為 >200 檔**（commit 數門檻 >20 不變）。起因是一個 14 commits／77 檔的 release PR 實跑：77 檔觸發大型批次，Step 4.5 驗收員因此升到 `opus`，ledger agent 單段就跑了約 7 分鐘，整條流程遠超平常的 3–5 分鐘。主對話高於 Sonnet 時，Step 2–2.5 仍依委派條件第 2 條交給 `sonnet`，改變的只有中型批次的寫回前驗收改回 `sonnet`。「Step 4.5 大型批次用 `opus`」的依據是 web-app PR 7969（64 檔），新門檻下這種規模會改走 `sonnet`，若之後發現否定式敘述或跨 PR 一致性有漏判再回頭調。
+
 ## [v3.8.0] - 2026-11-20
 
 ### Added

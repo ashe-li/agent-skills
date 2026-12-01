@@ -15,7 +15,7 @@ redundancy-peers: [plan-run]
 - **主模型**：讀 plan 狀態機輸出、寫派工 prompt、抽查回報、視覺/設計裁決、HITL、稀缺配額 MCP 呼叫（單次、落檔後派工）
 - **Sonnet agent**：範圍明確的實作（bug fix、照 spec 做的 feature）、研究、機械改檔、文件整理
 - **Opus agent**：複雜實作、深度審查、困難除錯；spec 清楚但本身困難的 step（例如遷移、效能最佳化）也歸這層——spec 清楚不等於該用 Sonnet，其中重大的遷移或重構用最高一級的模型（Fable）。不確定歸哪一層時從 Opus 起
-- **Haiku agent**：只接「錯了很容易看出來」的工作——找檔、跑測試、讀 log、分類分診。不接長的 agentic loop，也不當 code 編輯的預設路由
+- **Haiku agent**：只接「錯了很容易看出來」的工作——找檔、跑測試、讀 log、分類分診。不接長的 agentic loop，也不當 code 編輯的預設路由。跑測試、讀 log 用 [`agents/log-reader.md`](../agents/log-reader.md)（只回報失敗清單，不診斷）
 - Agent tool **明帶 `model` 參數**，不讓 agent 繼承主模型——繼承等於每隻 agent 都吃主模型額度。內建 `Explore` 也一樣：不帶 `model` 時跟著 session 的模型走，不是固定 Haiku（主對話是 Fable 時，Anthropic 訂閱、Console 帳號或 LLM gateway 連線會落在 Opus，Bedrock、Google Cloud、Foundry 等平台仍是 Fable）
 - `effort` 預設不帶。不帶時，跟主對話同模型的 agent 沿用 session 的 `effort`，其他模型不套用 session 的設定——估成本與決定階梯起點時以實際生效的等級為準。要調的時機與順序見下方「升級階梯」。逐次呼叫帶 `effort` 需要 Claude Code v2.1.292 以上，fork 型 subagent 不適用
 
@@ -72,7 +72,7 @@ plan_runner.py complete plans/active/foo.md S3.2 \
 
 型態微調：
 
-- **搜尋定位**：agent `Explore`、model `haiku`（範圍模糊或跨多命名慣例升 `sonnet`）；要求每筆附 `檔案:行號`，並列出試過的搜尋模式讓人判斷有沒有漏
+- **搜尋定位**：agent `Explore`、model `haiku`（範圍模糊或跨多命名慣例升 `sonnet`）。註冊了 [`agents/Explore.md`](../agents/Explore.md) 時，沒帶 `model` 的 Explore 也落在 Haiku，見 `agents/README.md`；要求每筆附 `檔案:行號`，並列出試過的搜尋模式讓人判斷有沒有漏
 - **實作**：agent `general-purpose`、model `sonnet`；驗收條件必含測試與 build 指令
 - **重構/批次改檔**：同上，model 維持 `sonnet`；變換規則逐字列出、明寫「不順手修別的問題，看到疑似 bug 記下來回報」；會與其他 agent 並行改檔時加 `isolation: "worktree"`。要降 `haiku` 得三個條件都成立：規則已逐字列出、結果能用一條指令全數判定（grep 計數、測試）、批次短
 - **研究查證**：model `sonnet`；來源優先序 官方文件 > 原始碼 > issue/changelog > 部落格，每個宣稱附出處，查不到明寫「查無」不推測補洞

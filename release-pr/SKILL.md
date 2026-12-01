@@ -11,6 +11,26 @@ argument-hint: [PR 號碼或 PR URL]
 
 適用情境：`hotfix → master`、`develop → master`、`release/* → master` 這類把一段期間累積的變更發版的 PR。**不是** feature PR（feature PR 用 `/pr`）。
 
+## 執行模式：精簡（預設）／完整
+
+**預設跑精簡模式，目標約 5 分鐘內寫回 PR。** 完整模式只在兩種情況跑：使用者明說「完整驗證／完整模式」，或大型批次（>200 檔）。
+
+精簡模式相對完整模式拿掉的步驟（其餘照原步驟走）：
+
+| 步驟 | 精簡模式 | 完整模式 |
+|---|---|---|
+| Step 2.5 ledger 格式 | 只留總表，每條附一行證據指令與關鍵輸出，不寫小節 | 總表加每條一個小節 |
+| `claim_schema.py lint` | 不跑 | 跑 |
+| 檔案聯集比對 | 改用一次 `gh pr list --base <head> --state merged`，把上次 release PR merge 之後合進 head 的 PR 枚舉出來 | 每個 PR 的檔案聯集與 compare 逐項對帳 |
+| 委派 agent 的 prompt | 寫明「5 分鐘內交回」，查核只做三件事：批次內自我修正、否定式敘述、prefix 與檔案範圍是否矛盾 | 四項查核加 ledger 全文 |
+| Step 3.5 fixtures 自檢 | 只列命中的 fixture，沒有命中就寫一行「fixtures 自檢：無命中」 | 每條 fixture 一列 |
+| Step 4.5 驗收 | 不派 fresh-context agent；主對話把每條 bullet 對回 ledger 編號，確認沒有 ledger 以外的說法、也沒有用到「無法佐證」的條目 | 另派 fresh-context agent 重跑全部證據指令 |
+| Step 5 讀回 | 照跑，這一步是精簡模式唯一的外部證據 | 照跑 |
+
+不論哪個模式都保留：證據只取自 diff，不取自 commit message；「無法佐證」的說法不進 body；批次內自我修正不列為 Bug Fix。
+
+依據：2026-12-01 web-app 一支 release PR（28 commits／70 檔）實測，完整模式光 ledger agent 就跑了約 11 分鐘、33 次 tool call，lint 與檔案聯集比對都過了，沒有抓到任何錯誤。真正改變 body 內容的只有三件事：批次內自我修正的判定、被後續 commit 推翻的說法，以及 diff 佐證不了的說法。
+
 ## 模型路由（誰做哪一步）
 
 本 skill 有兩處會派 agent：Step 2.5 的查核與 claim ledger、Step 4.5 的驗收。兩處都**明帶 `model`**，不讓 agent 繼承主對話的模型——繼承時每一路都跑在主對話那個模型上，而這兩路的工作主要是重跑 `gh api` 與對表，預設不需要那一級。
@@ -20,7 +40,7 @@ argument-hint: [PR 號碼或 PR URL]
 | Step 0–1 取 PR、量規模；Step 5 寫回與讀回 | 主對話 | — |
 | Step 2–2.5 分類、四項查核、產 claim ledger | 依下方「是否委派」判斷 | 委派時 `sonnet` |
 | Step 3–4 起草 body、範圍相稱性判讀、標題 | 主對話 | — |
-| Step 4.5 寫回前驗收 | 一律另派 fresh-context agent | `sonnet`；大型批次 `opus` |
+| Step 4.5 寫回前驗收 | 完整模式另派 fresh-context agent；精簡模式由主對話對表 | `sonnet`；大型批次 `opus` |
 
 **先量規模**（Step 1 之後跑一次，數字同時給下方判斷與 Step 2.5、Step 4.5 用）：
 
@@ -52,7 +72,8 @@ gh api repos/<repo>/compare/<base>...<head> \
 ## Step 0：取得目標 PR
 
 - 引數有給 PR 號碼 / URL → 用它。
-- 沒給 → `gh pr list --repo <repo> --state open` 找出 head 為 hotfix/develop/release 的 release PR；若多筆，用 AskUserQuestion 讓使用者選。
+- 沒給 → `gh pr list --repo <repo> --state open` 找出 head 為 hotfix/develop/release 的 release PR；若多筆，用 AskUserQuestion 讓使用者選。**要同時比對 base**：`hotfix → develop` 的回合 PR 不是 release PR。
+- 沒有 open 的 release PR，且使用者要「開」release PR → 照該 repo 過去 release PR 的 head 慣例（`gh pr list --state merged --base master --limit 5`）決定 head，Step 5 改用 `gh pr create --base <base> --head <head> --title ... --body-file ...` 建立。
 - repo 從引數 URL 推斷，或當前目錄 `gh repo view --json nameWithOwner`。
 
 ```bash
@@ -204,7 +225,7 @@ body 字元數應隨改動規模**次線性**成長。既有房規（2026-09-06 
 - 從 Features + 重大 Improvements 抽 3-5 個主軸，用頓號連接。
 - 若使用者偏好版本號 / 日期，可改 `Release YYYY-MM-DD：…`（不確定時用 AskUserQuestion 問一次，之後沿用偏好）。
 
-## Step 4.5：寫回前的擋門（強制）
+## Step 4.5：寫回前的擋門（完整模式強制；精簡模式見上方「執行模式」）
 
 Step 3、4 的 title + body 進 Step 5 之前，派一個 **fresh-context** `Agent`（`subagent_type: "general-purpose"`，需 Bash 跑 `gh`/`git`；`model: "sonnet"`，大型批次 `model: "opus"`，見「模型路由」）重跑一次 Step 2.5 的四個查核——不是新規則，是換一個沒看過草稿產生過程的人重驗一次（核心紀律 #2「驗證不自驗」；Step 2.5 的 agent 只在符合委派條件時才派，且屬產出前自查）。Step 2.5 有委派時，驗收員必須是另外新派的 agent，不可續用產 ledger 的那一個。
 

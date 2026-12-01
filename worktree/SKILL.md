@@ -2,7 +2,7 @@
 name: worktree
 description: Git worktree 生命週期管理 — 建立、列出狀態（含 PR 進度）、清理已 merge 的 worktree。cleanup（含 clean／clear／清理／清除）預設跨 repo 全機盤點，加 --here 才只清當前 repo
 allowed-tools: Bash, AskUserQuestion
-argument-hint: [status|create <name>|cleanup [--here]|prune]（cleanup 別名：clean／clear／清理／清除）
+argument-hint: "[status|create <name>|cleanup [--here]|prune]"
 ---
 
 # /worktree — Git Worktree 生命週期管理

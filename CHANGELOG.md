@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Fixed
+- **`/worktree` 的 cleanup 預設只看當前 repo，且不認 `clean`／`clear`**：使用者打「clear worktree」時參數是 `clean`，子指令表沒有對應，結果只清了當前 repo 的 1 個，全機其實有 93 個、25 個可清。現在 `cleanup`、`clean`、`clear`、`清理`、`清除` 都導向 cleanup；cleanup 預設跨 repo（呼叫 `scripts/worktree-cleanup.sh`：dry-run 表格、AskUserQuestion 確認、`--fetch --apply`、與核准清單對帳），`cleanup --here` 才只清當前 repo；不在表裡的輸入改走 status 並列出可用子指令，不讓模型猜。補上沒有 remote 的 repo（狀態 `local`）改對照本地 base 判定的步驟與「branch ref 在就不會掉 commit」的說明。
+
+### Added
+- **`scripts/worktree-cleanup.sh --only <path>`（可重複）**：`--apply` 只動使用者核准過的路徑。apply 會重新判定，dry-run 之後才 merge 的 PR 會被多刪（曾多刪 1 個 PR 8592）；帶 `--only` 時多出來的路徑略過並列出，核准清單內但這次不再判定為 remove 的只警告。不帶 `--only` 行為不變。測試：`scripts/tests/test_worktree_cleanup.py`。
+
 ### Added
 - **`agents/Explore.md`：覆寫內建 Explore，預設跑 Haiku，工具只有 Read／Grep／Glob**。內建 Explore 跟著主對話的模型走（主對話是 Fable 時落在 Opus），規則雖要求每次派工明帶 `model: "haiku"`，2026-11 實際派出的 Explore 只有 1 次落在 Haiku。依官方文件，user 層同名定義會優先於內建版本並保留自己的 `model`；symlink 進 `~/.claude/agents/` 後，沒帶 `model` 的搜尋派工就落在 Haiku，範圍模糊時呼叫帶 `model: "sonnet"` 仍可升級。刻意不給 Bash：實測 subagent `tools` 寫 `Bash(git log:*)` 這類樣式不會限制指令，給了 Bash 就擋不住寫檔；代價是查不了 git 歷史，改派其他 agent。派工方明確要求時可說明呼叫路徑，每步附檔案行號，因為內建 Explore 也會被拿來做程式碼分析。
 - **`agents/log-reader.md`：讀測試輸出與 log、逐筆回報失敗的 Haiku agent**。改寫自官方〈Which Claude model should you build with〉的 `log-reader` 範例；可以照原樣跑派工 prompt 明列的測試或 lint 指令，不加會寫檔的旗標，不診斷根因。`/dispatch-loop` 角色分工的 Haiku 列改為指向它。

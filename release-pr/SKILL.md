@@ -164,9 +164,9 @@ gh pr view <N> --repo <repo> --json number,title,labels \
    - 觀察負責人是誰？
 3. **標注由使用者決定**，因為使用者是 merge release PR 的人。skill 不加 label、不設 variable。要標注時，使用者做兩件事：
    - 在 release PR 加上 `canary` label
-   - 自己執行 `gh variable set CANARY_ARMED --body "<PR號>:<UTC 到期時間>"`
+   - 自己執行 `gh variable set CANARY_ARMED --body "<PR號>:<YYYY-MM-DDTHH:MM:SSZ>"`（到期時間用 UTC、精確到秒、結尾帶 `Z`，例如 `8600:2026-12-05T10:00:00Z`；其他格式會被 `canary-guard.sh` 判成格式錯誤）
 
-   body 的 canary 段落只寫 candidate 清單、必答題與答案，並附上這兩條指令的樣板讓使用者決定時取用；不替使用者下「建議標注」的結論以外的指令。
+   body 的 canary 段落只寫 candidate 清單、必答題與答案，並附上這兩條指令的樣板讓使用者決定時取用；不替使用者下「要不要標注」的結論，也不自己執行這兩條指令。
 4. 流程細節與各題的由來見目標 repo 的 `docs/canary/labeling.md`。
 
 ## Step 3.5：範圍相稱性擋門（scope proportionality）

@@ -115,6 +115,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/handoff`](#handoff--跨-context-接手-prompt) | 萃取對話脈絡，產出可貼到新 context/compact 後的自包含 prompt |
 | [`/rca`](#rca--四路平行-rca--對抗式彙整) | 告警（Sentry／Grafana／CI）→ 四路唯讀平行調查 → 用新證據裁決矛盾 → 根因＋falsifier＋修復 PR 草稿 |
 | [`/alert-triage`](#alert-triage--firing-alert-live-data-rca--分類) | firing Grafana/Loki alert → live-data RCA → 分類 benign vs real；real 才開 guardrail PR，report 沉澱到 KB |
+| [`/hotfix-fix`](#hotfix-fix--目標提示--證據--派-subagent-修正並開上線分支-pr) | 一句目標提示 → 找 stack、量與觸發實例定根因 → 派一個 subagent 從上線分支修正、紅綠測試、開 PR、等 CI，不 merge |
 
 ---
 
@@ -363,6 +364,22 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 - **HITL Gates（G1–G4）**：開 PR、動後端資源等不可逆動作前停下來等使用者確認
 - 附 `fixtures/`：5 個代表案例（imgproxy 422、CF Tunnel 404、ARC arm64 cold-start、cert-manager webhook、Loki OOM）與驗收結果，作為分類決策的回歸樣本
 - 與 `/rca` 互補：只需判斷單一 Grafana alert 是 benign 還是 real 用 `alert-triage`；要跨 metrics／git／KB／infra 交叉比對時用 `/rca`
+
+</details>
+
+### `/hotfix-fix` — 目標提示 → 證據 → 派 subagent 修正並開上線分支 PR
+
+用法是 `/hotfix-fix <目標提示>`，提示可以是錯誤訊息片段、Sentry issue、Loki msg、檔名或一句描述。主對話先把提示解析成具體目標並證明根因，再派一個 subagent 修正、開 PR、等 CI。
+
+<details>
+<summary>Features</summary>
+
+- **提示依形狀決定第一個查詢**：Sentry shortId 先換成數字 id、錯誤字串同時搜 Loki 與 Sentry、檔名先讀檔、描述先查 KB；對到 0 個或多個候選就停下讓使用者挑
+- **證據湊齊四樣才派工**：stack、上線前後 24 小時的量、一個觸發實例（公開 GET 取回原始資料）、上線分支上的出錯行
+- **派工 prompt 有固定骨架**：已確認的事實不讓 subagent 重查；要求它實跑證明修正前的實際影響、確認舊資料呈現不變、修正前紅修正後綠
+- **不 merge、對外只讀**；PR base 以目標 repo 的 CLAUDE.md／AGENTS.md 為準，沒寫才用 `hotfix`
+- **回收前主對話自己讀回** base、label、diff 檔案與 CI，pending 就不說綠；回收前把教訓寫進 KB
+- 與 `/rca`、`alert-triage` 的分工：要判斷告警真假用 `alert-triage`，要跨 metrics／git／KB／infra 完整 RCA 用 `/rca`，根因已能用一個觸發實例證明、要直接修並開 PR 時用 `/hotfix-fix`
 
 </details>
 

@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- **`/hotfix-fix`：一句目標提示 → 證據 → 派 subagent 修正並開上線分支 PR**。提示可以是錯誤訊息片段、Sentry issue、Loki msg、檔名或描述；主對話先湊齊 stack、上線前後的量、觸發實例與出錯行四樣證據，再用固定骨架派一個 Sonnet subagent 從上線分支開 worktree、修正前紅修正後綠、開 PR 並掛 preview、等 CI，不 merge。來源是一次實際流程：production SSR 每天約 3755 筆的編輯器內容解析錯誤，用一篇觸發文章確認是圖片節點缺欄位，再派工修正。
+
 ### Fixed
 - **`/worktree` 的 cleanup 預設只看當前 repo，且不認 `clean`／`clear`**：使用者打「clear worktree」時參數是 `clean`，子指令表沒有對應，結果只清了當前 repo 的 1 個，全機其實有 93 個、25 個可清。現在 `cleanup`、`clean`、`clear`、`清理`、`清除` 都導向 cleanup；cleanup 預設跨 repo（呼叫 `scripts/worktree-cleanup.sh`：dry-run 表格、AskUserQuestion 確認、`--fetch --apply`、與核准清單對帳），`cleanup --here` 才只清當前 repo；不在表裡的輸入改走 status 並列出可用子指令，不讓模型猜。補上沒有 remote 的 repo（狀態 `local`）改對照本地 base 判定的步驟與「branch ref 在就不會掉 commit」的說明。
 

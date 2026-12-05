@@ -3,6 +3,7 @@ name: no-prose
 description: 盤點常駐 prompt（CLAUDE.md、rules、playbooks、SKILL.md）的散文，可強制的規則先改成程式，剩下的用盲測刪減（全文／僅領域／最小三條件）證明值得留才留，產出刪減提案與實驗證據。僅限手動 /no-prose。
 disable-model-invocation: true
 allowed-tools: Bash, Read, Grep, Glob, Write, Agent, AskUserQuestion
+redundancy-peers: [encode-lessons]
 ---
 
 # no-prose — 常駐 prompt 的散文審計與盲測刪減
@@ -12,15 +13,15 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Agent, AskUserQuestion
 預設 scope（呼叫者可指定覆寫）：
 
 - `~/.claude/CLAUDE.md`
-- `~/.claude/rules/common/*.md`
+- `~/.claude/rules/` 下常駐載入的規則檔
 - `~/.claude/playbooks/*.md`
 - `~/Documents/agent-skills/` 的 `*/SKILL.md`
 
-## 1. 盤點與分類
+## Step 1: 盤點與分類
 
 列出 scope 內每個檔，記錄 byte 數與總量（改前改後都記）。對每一條宣稱（不是整檔）分三類：重述程式或型別、可機械強制、不可化約的判斷。
 
-## 2. 先強制，再刪死文字
+## Step 2: 先強制，再刪死文字
 
 任何刪減實驗之前，先套用 `encode-lessons` skill。
 
@@ -31,7 +32,7 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Agent, AskUserQuestion
 
 若 Step 2 後已無散文，或只是單一短檔且倖存者都是不可編碼的運維／政策護欄，到此為止，簡短回報，不要硬做 ablation 與 byte 統計。
 
-## 3. 盲測刪減實驗（僅對仍需證明價值的散文）
+## Step 3: 盲測刪減實驗（僅對仍需證明價值的散文）
 
 1. 挑 1 至 2 個真實任務，各有客觀 rubric 與自動化探針測試。
 2. **事先登記刪減規則**，在跑任何一組之前寫下。例：較大文字集除非中位數比較小集高至少 2 分且無探針退步，否則刪。
@@ -44,7 +45,7 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Agent, AskUserQuestion
 
 **跨廠商評分（降級說明）**：Claude Code 沒有 Cursor 的多模型選擇。改用 Agent tool 的 `model` 參數派不同 model（haiku、sonnet、opus）當評分者；若 `codex` plugin 可用，加一路 codex 評分。這仍同屬 Anthropic 或僅多一路，獨立性低於原文的跨廠商評分，報告中必須註明此限制，結論信心相應下調。
 
-## 4. 報告與刪減提案
+## Step 4: 報告與刪減提案
 
 1. 三條件記分卡：中位數、重複間離散度、探針通過率、前後 byte 數。
 2. 列出從未被打開的文件與 skill、發現的洩漏或盲測缺陷、額外文字有幫助或有害的案例。

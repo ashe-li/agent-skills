@@ -26,14 +26,41 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Agent
 
 第 4 級通常只要一支小 script，引入 app 實際使用的同一版函式庫，呼叫你擔心的那個函式。
 
-## 步驟
+## Step 1: 讀改動
 
-1. **讀改動**：diff、新增／修改／刪除的 symbol、行為差異，包含 diff 沒明講的部分。拉 PR 與其 commits。
-2. **找出那一個事實**：多數看似危險的改動，安全只因為一個事實（例如「這個呼叫只丟掉已失效的 cache entry，不做別的」）。找到並證明，大部分風險就一次排除；時間花在這裡，不要列一長串「可能」。
-3. **看 grep 停下的地方**：讀所呼叫函式庫的原始碼，確認 pinned version 與本地 patch；釐清執行時序（microtask、unmount 與 teardown、React 與 Solid 差異）；追 symbol 搜尋抓不到的路徑：API 回傳的 JSON、DB 欄位、wire format、讀同一份位元組的另一種語言、feature flag、三層以外的下游。
-4. **誠實評估每個風險**：給出真實的發生機率與代價。確認的風險與「查過已排除」的分開列。引用真實 `file:line`；搜尋找不到也是答案；不得編造 caller 或 API。
-5. **證明那一個事實**：寫一支實跑真實程式的 script 或測試，執行並貼出結果。存 `.verification/YYYY-MM-DD/`。
-6. **大型或廣泛的改動**：用 Agent tool 派多個 model（`model` 參數 sonnet／opus）各自獨立回答同一問題再合併；不同 model 抓到不同的真實 bug。
+diff、新增／修改／刪除的 symbol、行為差異，包含 diff 沒明講的部分。拉 PR 與其 commits。
+
+## Step 2: 找出那一個事實
+
+多數看似危險的改動，安全只因為一個事實（例如「這個呼叫只丟掉已失效的 cache entry，不做別的」）。找到並證明，大部分風險就一次排除；時間花在這裡，不要列一長串「可能」。
+
+## Step 3: 看 grep 停下的地方
+
+讀所呼叫函式庫的原始碼，確認 pinned version 與本地 patch；釐清執行時序（microtask、unmount 與 teardown、React 與 Solid 差異）；追 symbol 搜尋抓不到的路徑：API 回傳的 JSON、DB 欄位、wire format、讀同一份位元組的另一種語言、feature flag、三層以外的下游。
+
+## Step 4: 誠實評估每個風險
+
+給出真實的發生機率與代價。確認的風險與「查過已排除」的分開列。引用真實 `file:line`；搜尋找不到也是答案；不得編造 caller 或 API。
+
+## Step 5: 證明那一個事實
+
+寫一支實跑真實程式的 script 或測試，執行並貼出結果。存 `.verification/YYYY-MM-DD/`。最小骨架（以 Node 專案為例，換成 app 實際用的語言與同一版函式庫）：
+
+```bash
+mkdir -p .verification/$(date +%F)/blast-radius
+cat > .verification/$(date +%F)/blast-radius/prove.mjs <<'JS'
+// 呼叫你擔心的那個函式；事實不成立時以非 0 結束
+import { target } from "../../../src/path/to/module.js";
+const result = target(/* 會觸發壞情況的輸入 */);
+if (!/* 安全所依賴的事實 */ true) { console.error("FACT VIOLATED", result); process.exit(1); }
+console.log("FACT HOLDS", result);
+JS
+node .verification/$(date +%F)/blast-radius/prove.mjs; echo "exit=$?"
+```
+
+## Step 6: 大型或廣泛的改動
+
+用 Agent tool 派多個 model（`model` 參數 sonnet／opus）各自獨立回答同一問題再合併；不同 model 抓到不同的真實 bug。
 
 ## 交付格式
 

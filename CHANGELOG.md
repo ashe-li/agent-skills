@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [v3.9.0] - 2026-12-06
+
 ### Added
 - **`/hotfix-fix`：指令後面的內容交給 subagent 實作 → 上線分支 PR 掛 preview → preview 驗收**。主對話把 `$ARGUMENTS` 原文放進派工 prompt，不先調查；實作 subagent 拆任務、從上線分支開 worktree、修正前紅修正後綠、開 PR 掛 preview label、等 CI 與 preview 部署；完成後另派 fresh-context 驗收員在 preview 逐項 PASS／FAIL，結果貼回 PR。不 merge，production 只讀。PR base 與 preview 規則以目標 repo 的 CLAUDE.md／AGENTS.md 為準。
 
@@ -789,7 +791,8 @@ Notion 已將主網域遷至 `notion.com` 並新增 `app.notion.com/p/...` 連�
 - `/assist`: 萬用助手，智慧路由至最佳 agent pipeline
 
 <!-- 版本比較連結（Keep a Changelog 慣例）；補歷史版本連結時比照下方格式沿用即可 -->
-[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.8.0...HEAD
+[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.9.0...HEAD
+[v3.9.0]: https://github.com/ashe-li/agent-skills/compare/v3.8.0...v3.9.0
 [v3.8.0]: https://github.com/ashe-li/agent-skills/compare/v3.7.0...v3.8.0
 [v3.7.0]: https://github.com/ashe-li/agent-skills/compare/v3.6.1...v3.7.0
 [v3.6.1]: https://github.com/ashe-li/agent-skills/compare/v3.6.0...v3.6.1

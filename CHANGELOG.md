@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- **`/hotfix-fix`：指令後面的內容交給 subagent 實作 → 上線分支 PR 掛 preview → preview 驗收**。主對話把 `$ARGUMENTS` 原文放進派工 prompt，不先調查；實作 subagent 拆任務、從上線分支開 worktree、修正前紅修正後綠、開 PR 掛 preview label、等 CI 與 preview 部署；完成後另派 fresh-context 驗收員在 preview 逐項 PASS／FAIL，結果貼回 PR。不 merge，production 只讀。PR base 與 preview 規則以目標 repo 的 CLAUDE.md／AGENTS.md 為準。
+
 ### Fixed
 - **`/worktree` 的 cleanup 預設只看當前 repo，且不認 `clean`／`clear`**：使用者打「clear worktree」時參數是 `clean`，子指令表沒有對應，結果只清了當前 repo 的 1 個，全機其實有 93 個、25 個可清。現在 `cleanup`、`clean`、`clear`、`清理`、`清除` 都導向 cleanup；cleanup 預設跨 repo（呼叫 `scripts/worktree-cleanup.sh`：dry-run 表格、AskUserQuestion 確認、`--fetch --apply`、與核准清單對帳），`cleanup --here` 才只清當前 repo；不在表裡的輸入改走 status 並列出可用子指令，不讓模型猜。補上沒有 remote 的 repo（狀態 `local`）改對照本地 base 判定的步驟與「branch ref 在就不會掉 commit」的說明。
 

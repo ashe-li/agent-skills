@@ -115,7 +115,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/handoff`](#handoff--跨-context-接手-prompt) | 萃取對話脈絡，產出可貼到新 context/compact 後的自包含 prompt |
 | [`/rca`](#rca--四路平行-rca--對抗式彙整) | 告警（Sentry／Grafana／CI）→ 四路唯讀平行調查 → 用新證據裁決矛盾 → 根因＋falsifier＋修復 PR 草稿 |
 | [`/alert-triage`](#alert-triage--firing-alert-live-data-rca--分類) | firing Grafana/Loki alert → live-data RCA → 分類 benign vs real；real 才開 guardrail PR，report 沉澱到 KB |
-| [`/hotfix-fix`](#hotfix-fix--目標提示--證據--派-subagent-修正並開上線分支-pr) | 一句目標提示 → 找 stack、量與觸發實例定根因 → 派一個 subagent 從上線分支修正、紅綠測試、開 PR、等 CI，不 merge |
+| [`/hotfix-fix`](#hotfix-fix--內容交給-subagent-實作--上線分支-pr-掛-preview--preview-驗收) | 指令後面的內容原文交給 subagent 拆任務實作 → 上線分支 PR 掛 preview → fresh-context 驗收員在 preview 逐項檢查並貼回 PR，不 merge |
 
 ---
 
@@ -367,19 +367,19 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 
 </details>
 
-### `/hotfix-fix` — 目標提示 → 證據 → 派 subagent 修正並開上線分支 PR
+### `/hotfix-fix` — 內容交給 subagent 實作 → 上線分支 PR 掛 preview → preview 驗收
 
-用法是 `/hotfix-fix <目標提示>`，提示可以是錯誤訊息片段、Sentry issue、Loki msg、檔名或一句描述。主對話先把提示解析成具體目標並證明根因，再派一個 subagent 修正、開 PR、等 CI。
+用法是 `/hotfix-fix <內容>`。內容可以是要修的問題、錯誤訊息、Sentry／Loki 線索或驗收條件，可以有多項。主對話不先調查，把內容原文交給 subagent。
 
 <details>
 <summary>Features</summary>
 
-- **提示依形狀決定第一個查詢**：Sentry shortId 先換成數字 id、錯誤字串同時搜 Loki 與 Sentry、檔名先讀檔、描述先查 KB；對到 0 個或多個候選就停下讓使用者挑
-- **證據湊齊四樣才派工**：stack、上線前後 24 小時的量、一個觸發實例（公開 GET 取回原始資料）、上線分支上的出錯行
-- **派工 prompt 有固定骨架**：已確認的事實不讓 subagent 重查；要求它實跑證明修正前的實際影響、確認舊資料呈現不變、修正前紅修正後綠
-- **不 merge、對外只讀**；PR base 以目標 repo 的 CLAUDE.md／AGENTS.md 為準，沒寫才用 `hotfix`
-- **回收前主對話自己讀回** base、label、diff 檔案與 CI，pending 就不說綠；回收前把教訓寫進 KB
-- 與 `/rca`、`alert-triage` 的分工：要判斷告警真假用 `alert-triage`，要跨 metrics／git／KB／infra 完整 RCA 用 `/rca`，根因已能用一個觸發實例證明、要直接修並開 PR 時用 `/hotfix-fix`
+- **內容原文照轉**：派工 prompt 用引用區塊放使用者原文，主對話的補充另起一段標明，不摘要、不改寫
+- **實作 subagent 自己拆任務**：每項寫出「完成的樣子」與「在 preview 怎麼看得出來」，修之前先找證據，修正前紅修正後綠
+- **上線分支 PR 掛 preview**：從上線分支開 worktree 與分支，PR base 與 preview label 以目標 repo 的 CLAUDE.md／AGENTS.md 為準，沒寫上線分支才用 `hotfix`
+- **實作與驗收分開**：preview 部署後另派 fresh-context 驗收員，只給原文、任務清單與 URL，逐項 PASS／FAIL，先確認 preview 跑的是 PR head；FAIL 交回實作修，同一項二度 FAIL 就問使用者
+- **不 merge、production 只讀**；驗收結果貼成 PR comment，回收前把教訓寫進 KB
+- 與 `/rca`、`alert-triage` 的分工：要判斷告警真假用 `alert-triage`，要跨 metrics／git／KB／infra 完整 RCA 用 `/rca`，要把一段交辦內容直接修到 preview 驗過用 `/hotfix-fix`
 
 </details>
 

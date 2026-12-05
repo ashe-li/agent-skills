@@ -30,6 +30,7 @@ redundancy-peers: [plan-run]
 6. **回收前 KB gate**：agent 回報收畢，回收前依序完成兩件事，順序固定不可反過來：
    (a) **教訓**寫進知識來源（解析 `KB_HOME` 見 `docs/knowledge-source-contract.md`）：`$KB_HOME/_pending/` 存在就寫 session 檔，教訓成熟的落 `$KB_HOME/wiki/learned/`（存在才寫），否則印一行「未設定知識來源，教訓降級為寫進 state 的 `--summary`」並繼續；
    (b) **摘要**用 `plan_runner.py complete <plan> <step> --summary="..." --evidence=<路徑> ...` 寫進 state——這一個指令同時完成記錄與標記完成，寫法見下方「摘要撰寫指引」
+   無人值守或跨 session 時，同一步另在 `.verification/YYYY-MM-DD/<plan-slug>/decisions.tsv` 追加一列決策日誌（格式見 [`plan-run` 決策日誌](../plan-run/SKILL.md)）
 
 ### 摘要撰寫指引
 

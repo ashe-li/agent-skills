@@ -98,6 +98,25 @@ Agent(subagent_type="general-purpose", model="sonnet")
 
 Step 3 結束時輸出「知識寫入 Manifest」初版（格式見上），交給 Step 4。
 
+### 提取篩選與三欄呈現（Step 3、Step 4 共用）
+
+Step 3 與 Step 4 的每一個候選 learning 先過下面兩道篩，再進 manifest：
+
+1. **六個月後仍成立**：會隨時間漂移的細節（SHA、版本號、數量、一次性環境狀態）不收。
+2. **能對到本 session 實際用過的 skill 或流程**：對不到的泛論不收；對得到的先讀該 skill／流程現況，已寫清楚的不重複收。
+
+篩完分三欄呈現，沿用既有 HITL：**核准前不寫任何檔**。
+
+| 欄 | 內容 |
+|----|------|
+| 收 | 問題 → 提案 → 對應的 skill／流程 → 目標落點 |
+| 不收 | 逐條附理由（會漂移／對不到本 session／已寫過／一次性） |
+| 待議 | 價值未定或該由 lint／script 強制而非寫成文字的項目，進 `_pending/` 或 backlog，不進正式知識庫 |
+
+使用者核准「收」欄後，才進 Step 4 的品質評分與寫入；「不收」欄的理由一併留在 Step 6 報告，之後回頭查得到為何沒收。
+
+（做法移植自 cursor/plugins pstack/reflect，a19705b）
+
 ## Step 4: 提取可復用模式
 
 從本次 session 提取跨專案可復用的 pattern：錯誤解決模式、偵錯技巧、跨專案架構決策、工具使用技巧、業界標準應用、標準化方案選型。Step 3 已把專案特定 context 分流出去，這裡只聚焦跨專案可重用的部分。

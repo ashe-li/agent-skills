@@ -162,6 +162,21 @@ hook 的每一種 block reason（next_step、report_result、settle_background�
 
 **這兩條都只作用在 prompt 層和記錄層**：runner 不攔截任何工具呼叫，模型不照規則做，runner 也擋不住。要真的限制檔案存取，得靠 harness 的權限設定或 PreToolUse hook，本 skill 沒有做。
 
+## 決策日誌（無人值守或跨 session 時）
+
+plan 在無人值守下跑、或預期跨 session 續推時，在 `.verification/YYYY-MM-DD/<plan-slug>/decisions.tsv` 追加決策日誌，讓使用者回來後能從頭到尾審得完。state 的 `--summary` 記的是「step 做了什麼」，這份記的是「中途為何這樣選」。
+
+- 欄位（TSV，單行 cell，第一列為 header）：`ts	phase	decision	why	evidence	result`
+- **append-only**：寫錯用新列 supersede，不改、不刪舊列。
+- **evidence 是指標不是散文**：指令、`file:line`、commit SHA、PR 或 URL、`.verification/` 內的產物路徑。寫不出指標就代表還沒驗過，`result` 填 `open`。
+- 只記分岔點與檢查點：選了哪條路、step 完成與其驗證結果、pivot 或 revert 與觸發原因、被擋住的事、退回派工。瑣碎動作不記。
+- 同一份日誌換 session 或換 agent 續推時，第一列 phase 填 `start`，evidence 寫本次 session 識別；`start` 不用於其他情況。
+- 預設不進 git；只有審查者需要這份軌跡才能信任結果時才 commit。
+
+派工迴圈下由主模型寫（見 [`dispatch-loop`](../dispatch-loop/SKILL.md) 迴圈步驟第 6 步）。
+
+（做法移植自 cursor/plugins pstack/show-me-your-work，a19705b）
+
 ## Step 4: 完成驗證
 
 plan 變成 `all_done` 時（以及之後每次 `complete`／`skip`，例如補摘要），runner 會自動把執行報告寫到 `<plan-dir>/.plan-state/<slug>.report.md`（內容等於 `report` 指令的 md 輸出）。md 輸出在最上方（header 之後、state view 之前）就會印出 `## 結案報告（plan 已全部完成）` 區塊帶 `Report: <path>`（寫檔失敗則是 `## 結案報告寫入失敗` 帶 `Report: failed (<原因>)`）（json 對應 `report_path`／`report_error`）；`status` 在 all_done 時同樣會多印一行「結案報告：<path>」，檔案不存在則改印提示改跑 `report` 子命令。模式 B 的 Stop hook 在 all_done 時同樣會在注入訊息裡印出這個路徑（找不到就改跑 `report` 子命令取得），但 hook 訊息本身**不帶報告內容**——只有路徑與指令。

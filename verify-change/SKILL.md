@@ -1,6 +1,6 @@
 ---
 name: verify-change
-description: 驗證引擎的編排 skill — 依使用者自己知識庫裡的 repo profile，判定該跑哪些快檢、依 diff 挑出該驗的 checklist 項目、在最終 HEAD 跑快檢並寫 receipt、派驗收員做 UI 驗收、登記 PR 與 CI 證據。觸發：開 PR 前要驗證變更、「這個 repo 要驗哪些項目」「快檢跑過最終 HEAD 了嗎」、`/pr`、`/pr-evidence-comment`、`/figma-verify` 偵測到 profile 時串接進來；也用於產生新 repo 的空 profile。沒有 profile 或腳本不存在時降級為手動流程。
+description: 驗證引擎的編排 skill — 依使用者自己知識庫裡的 repo profile，判定該跑哪些快檢、依 diff 挑出該驗的 checklist 項目、在最終 HEAD 跑快檢並寫 receipt、派驗收員做 UI 驗收、登記 PR 與 CI 證據。觸發：開 PR 前要驗證變更、「這個 repo 要驗哪些項目」「快檢跑過最終 HEAD 了嗎」、`/pr`、`/pr-evidence-comment`、`/figma-verify` 偵測到 profile 時串接進來；也用於產生新 repo 的空 profile，以及定期校正既有 profile（「校正 verify profile」「profile 還準嗎」）。沒有 profile 或腳本不存在時降級為手動流程。
 allowed-tools: Bash, Read, Grep, Glob, Skill, Agent
 argument-hint: [repo 路徑，留空為當前目錄]
 ---
@@ -93,6 +93,20 @@ $E init-profile --repo <repo> [--name <profile 名>]     # 在 <知識來源>/ve
 ```
 
 骨架只有 frontmatter（`remotes` 取自 `origin`）與空分區。之後由使用者補 Quick checks、Paths、CI、Flows；不要替使用者猜快檢指令。新 profile 不得靠本 skill 自動啟用任何 gate。
+
+## Maintain 模式：校正 verify profile
+
+觸發語：「校正 verify profile」「profile 還準嗎」「audit the verify profile」。profile 與 repo 會隨時間脫節（`PROFILE-STALE` 只抓得到路徑或指令不存在，抓不到描述過時），本模式定期對照 source 與實機校正，不屬於一般開 PR 前的驗證流程。
+
+1. **定位**：`$E status --repo <repo>` 取得 `MATCH` 的 profile；`NO-PROFILE`／`NO-KB`／`AMBIGUOUS` 就停下，改走 Step 1／7，不自行挑檔。
+2. **Source 波**：profile 的每個 Flows／checklist 項目各派一個**唯讀** reader（Explore 或 `readonly-verifier`，同時並行）。每個 reader 只回報：該項目現在如何運作（附 source 路徑與行號）、profile 描述與 source 的落差（有就附引用、沒有就寫「無」）、一條實機驗證步驟。reader 不驅動 app、不改檔。
+3. **實機波**：由主對話一次 session 依各 reader 的步驟實際驅動 app（沿用 profile `Flows` 的 `Notes` 與 `Verifier notes`，環境細節不自行假設），每個項目至少操作一次。到不了的項目標 `verified-unreachable`，附缺少的前置條件與已試路徑。
+4. **分流**：描述錯或漏 → profile 漂移，修 profile；app 行為壞掉 → 產品問題，只回報、不放進本次修正，也不改產品 code。
+5. **交付**：修正以**至多一個 PR**、**每條修正附證據**（source 引用或實機截圖／輸出路徑，證據存 `.verification/YYYY-MM-DD/`）。沒有任何值得修的 → 不開 branch、不開 PR，回報「clean」與涵蓋範圍。修改 profile 本身屬 `ENG-001` 的人審範圍，不自行放行。
+
+結論三選一並明講：`clean`（全覆蓋、無修正）、`changed`（一個 PR）、`blocked`（附卡住原因）。
+
+（做法移植自 cursor/plugins pstack/maintain-verification-skill，a19705b）
 
 ## 降級：引擎不可用
 

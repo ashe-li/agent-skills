@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+### Added
+- **三個移植自 cursor/plugins pstack（a19705b）的 skill，已改寫成繁體中文並對應本機流程**
+  - **`/encode-lessons`**：在 `wiki/rules` 和 session 紀錄裡，找出被同樣喊停兩次以上的規則，依序考慮用架構、型別、lint、hook、測試來強制，文件放最後。每個新 check 都要在真實的過去錯誤上證明會擋下。只產出提案，hook、`rules/common`、CLAUDE.md 的改動一律先問使用者。設定 `disable-model-invocation: true`，只能手動觸發。
+  - **`/no-prose`**：對常駐 prompt（CLAUDE.md、`rules/common`、playbooks、SKILL.md）做盲測刪減實驗：三種條件、各跑 3 次、事先登記刪減規則。產出刪減提案與證據，實際刪除要使用者核准。原版用跨廠商模型評分，這裡改派不同的 Claude model，獨立性較低。同樣只能手動觸發。
+  - **`blast-radius`**：改共用元件或 shared API 之前，找出「安全所依賴的那一個事實」並實跑證明，證據分 5 級。位置在 verify-change 之前，產出可交給 evidence-gate。模型可自動觸發。
+
+### Changed
+- **四個既有 skill 併入 pstack 的做法**
+  - **`/update`**：知識提取多兩道篩選，只收「六個月後仍成立」且「對得到本 session 實際用過的 skill 或流程」的 learning。結果分收、不收、待議三欄，核准前不寫檔。做法取自 reflect。
+  - **`/verify-change`**：新增 maintain 模式，定期校正 repo profile。每個項目派一個唯讀 reader，再實際驅動一次 app，修正至多一個 PR、每條附證據。做法取自 maintain-verification-skill。
+  - **`/plan-run`、`/dispatch-loop`**：無人值守或跨 session 執行時，把決策追加到 `.verification/YYYY-MM-DD/<plan-slug>/decisions.tsv`（ts、phase、decision、why、evidence、result）。只增不改，evidence 欄放指令或路徑，不放散文。做法取自 show-me-your-work。
+  - **`/handoff`**：新增 recall 模式（`/handoff recall <主題>`），反過來從 session 紀錄、git、gh、`plans/active` 重建現況，輸出最多 5 條的摘要，以及附狀態 tag 的工作線。`allowed-tools` 補上 `Agent`。做法取自 recall。
+- **README 與 `docs/knowledge-source-contract.md`**：README 的指令清單、Skills 總覽與各 skill 章節補上 `/encode-lessons`、`/no-prose`、`/blast-radius`，`/handoff` 章節補 recall 模式，決策樹加一行 `/blast-radius`。contract 的「選用慣例路徑」表新增 `wiki/rules/` 與 `raw/sessions/` 兩列；`/encode-lessons` 同步補上 `KB_HOME` 未設定或目錄不存在時略過 KB 來源的降級。
+
 ### Fixed
 - **`/worktree` 的 cleanup 預設只看當前 repo，且不認 `clean`／`clear`**：使用者打「clear worktree」時參數是 `clean`，子指令表沒有對應，結果只清了當前 repo 的 1 個，全機其實有 93 個、25 個可清。現在 `cleanup`、`clean`、`clear`、`清理`、`清除` 都導向 cleanup；cleanup 預設跨 repo（呼叫 `scripts/worktree-cleanup.sh`：dry-run 表格、AskUserQuestion 確認、`--fetch --apply`、與核准清單對帳），`cleanup --here` 才只清當前 repo；不在表裡的輸入改走 status 並列出可用子指令，不讓模型猜。補上沒有 remote 的 repo（狀態 `local`）改對照本地 base 判定的步驟與「branch ref 在就不會掉 commit」的說明。
 

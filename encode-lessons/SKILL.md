@@ -16,6 +16,7 @@ redundancy-peers: [no-prose]
 
 - KB 行為規則：`$KB_HOME/wiki/rules/`（`KB_HOME` 解析見 `docs/knowledge-source-contract.md`）（`INDEX.md` 是目錄）。每則規則的 Why 常記載「被糾正幾次」。
 - Session 紀錄：`$KB_HOME/raw/sessions/`，搜「不要」「又」「說過」「為什麼又」等重複糾正的字句。
+- 以上兩個 KB 來源存在才讀：`KB_HOME` 未設定或目錄不存在就略過，改以下面的 hooks 與目標 repo 紀錄為主，並在回報註明「未讀 KB」。
 - 既有 guard hooks：`~/.claude/hooks/*.py`。`memory-kb-routing-guard.py`、`kubectl-explicit-context-guard.py` 就是「規則升級成機制」的既有範例，新 check 照它們的寫法與輸入輸出慣例。
 - 目標 repo 的 recent commits、revert、review comment、解釋 workaround 的註解。
 
@@ -25,9 +26,11 @@ redundancy-peers: [no-prose]
 
 ```bash
 # 規則檔裡記載被糾正過的條目
-grep -nE "糾正|喊停|又|再次" "$KB_HOME/wiki/rules/"*.md | head -50
+[ -n "$KB_HOME" ] && [ -d "$KB_HOME/wiki/rules" ] && \
+  grep -nE "糾正|喊停|又|再次" "$KB_HOME/wiki/rules/"*.md | head -50
 # session 紀錄裡重複出現的糾正字句（依修改時間，最近 60 份）
-ls -t "$KB_HOME/raw/sessions/"*/*.md | head -60 | xargs grep -nE "不要|說過|為什麼又" | head -80
+[ -n "$KB_HOME" ] && [ -d "$KB_HOME/raw/sessions" ] && \
+  ls -t "$KB_HOME/raw/sessions/"*/*.md | head -60 | xargs grep -nE "不要|說過|為什麼又" | head -80
 ```
 
 ## Step 2: 逐類決定修法層級

@@ -83,8 +83,7 @@ python3 scripts/kb_source.py match --repo <path>
 | `wiki/learned/`、`wiki/learned/INDEX.md` | 可重複使用的做法與其索引；索引存在才 grep，目錄存在才寫入新條目 | alert-triage、rca、dispatch-loop |
 | `wiki/patterns/` | pattern 先驗目錄，存在才 grep | alert-triage |
 | `wiki/rules/INDEX.md`、`wiki/decisions/INDEX.md` | 規則與決策索引，存在才查 | rca |
-| `wiki/rules/` | 行為規則目錄，存在才讀；`KB_HOME` 未設定就略過這個來源 | encode-lessons |
-| `raw/sessions/` | session 紀錄；存在才讀，不存在或 `KB_HOME` 未設定就略過這個來源 | handoff（recall 模式）、encode-lessons |
+| `raw/sessions/` | session 紀錄；存在才讀，不存在或 `KB_HOME` 未設定就略過這個來源 | handoff（recall 模式） |
 | `_pending/` | 回收 agent 前寫教訓的 session 檔目錄；不存在就改寫 `--summary` 或 `.verification/` | dispatch-loop、rca |
 
 ## Schema

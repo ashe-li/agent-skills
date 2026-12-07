@@ -4,7 +4,17 @@
 
 ## [Unreleased]
 
+### Added
+- **移植自 cursor/plugins pstack（a19705b）的 skill，已改寫成繁體中文並對應本機流程**。同批原本也移植了 `/encode-lessons`（correct）與 `/no-prose`，兩者沿用上游的手動觸發；試用期 0 次使用，回測 5 週 transcript 也找不到可靠的提示時機，合併前移除。
+  - **`blast-radius`**：改共用元件或 shared API 之前，找出「安全所依賴的那一個事實」並實跑證明，證據分 5 級。位置在 verify-change 之前，產出可交給 evidence-gate。模型可自動觸發。
+
 ### Changed
+- **四個既有 skill 併入 pstack 的做法**
+  - **`/update`**：知識提取多兩道篩選，只收「六個月後仍成立」且「對得到本 session 實際用過的 skill 或流程」的 learning。結果分收、不收、待議三欄，核准前不寫檔。做法取自 reflect。
+  - **`/verify-change`**：新增 maintain 模式，定期校正 repo profile。每個項目派一個唯讀 reader，再實際驅動一次 app，修正至多一個 PR、每條附證據。做法取自 maintain-verification-skill。
+  - **`/plan-run`、`/dispatch-loop`**：無人值守或跨 session 執行時，把決策追加到 `.verification/YYYY-MM-DD/<plan-slug>/decisions.tsv`（ts、phase、decision、why、evidence、result）。只增不改，evidence 欄放指令或路徑，不放散文。做法取自 show-me-your-work。
+  - **`/handoff`**：新增 recall 模式（`/handoff recall <主題>`），反過來從 session 紀錄、git、gh、`plans/active` 重建現況，輸出最多 5 條的摘要，以及附狀態 tag 的工作線。`allowed-tools` 補上 `Agent`。做法取自 recall。
+- **README 與 `docs/knowledge-source-contract.md`**：README 的指令清單、Skills 總覽與各 skill 章節補上 `/blast-radius`，`/handoff` 章節補 recall 模式，決策樹加一行 `/blast-radius`。contract 的「選用慣例路徑」表新增 `raw/sessions/` 一列（handoff recall 模式）。
 - **`/plan-archive` 遇到非標準 plan 不再停下來問**：Step 2 原本只認 S-code 與 `## Phase`／`### Step` 標頭式，兩種都抓不到就要問使用者。實際歸檔兩份手寫計畫時都落空：一份是 `## 執行步驟` 底下的編號清單，另一份連步驟都沒有，只有目標清單與執行紀錄，兩次都是主對話自行改用計畫內的清單核對。現在兩種都抓不到時，依序改用步驟段的頂層編號／勾選清單、目標或交付物清單當核對清單，並在驗證表上一行註明來源；只有全文沒有任何可核對項目時才問。曾考慮只加第三種「編號步驟」格式，但接不住第二份那種沒有步驟的計畫，所以改成依內容退回。
 
 ## [v3.9.0] - 2026-12-06

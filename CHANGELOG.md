@@ -15,6 +15,12 @@
   - **`/plan-run`、`/dispatch-loop`**：無人值守或跨 session 執行時，把決策追加到 `.verification/YYYY-MM-DD/<plan-slug>/decisions.tsv`（ts、phase、decision、why、evidence、result）。只增不改，evidence 欄放指令或路徑，不放散文。做法取自 show-me-your-work。
   - **`/handoff`**：新增 recall 模式（`/handoff recall <主題>`），反過來從 session 紀錄、git、gh、`plans/active` 重建現況，輸出最多 5 條的摘要，以及附狀態 tag 的工作線。`allowed-tools` 補上 `Agent`。做法取自 recall。
 - **README 與 `docs/knowledge-source-contract.md`**：README 的指令清單、Skills 總覽與各 skill 章節補上 `/blast-radius`，`/handoff` 章節補 recall 模式，決策樹加一行 `/blast-radius`。contract 的「選用慣例路徑」表新增 `raw/sessions/` 一列（handoff recall 模式）。
+- **`/plan-archive` 遇到非標準 plan 不再停下來問**：Step 2 原本只認 S-code 與 `## Phase`／`### Step` 標頭式，兩種都抓不到就要問使用者。實際歸檔兩份手寫計畫時都落空：一份是 `## 執行步驟` 底下的編號清單，另一份連步驟都沒有，只有目標清單與執行紀錄，兩次都是主對話自行改用計畫內的清單核對。現在兩種都抓不到時，依序改用步驟段的頂層編號／勾選清單、目標或交付物清單當核對清單，並在驗證表上一行註明來源；只有全文沒有任何可核對項目時才問。曾考慮只加第三種「編號步驟」格式，但接不住第二份那種沒有步驟的計畫，所以改成依內容退回。
+
+## [v3.9.0] - 2026-12-06
+
+### Added
+- **`/hotfix-fix`：指令後面的內容交給 subagent 實作 → 上線分支 PR 掛 preview → preview 驗收**。主對話把 `$ARGUMENTS` 原文放進派工 prompt，不先調查；實作 subagent 拆任務、從上線分支開 worktree、修正前紅修正後綠、開 PR 掛 preview label、等 CI 與 preview 部署；完成後另派 fresh-context 驗收員在 preview 逐項 PASS／FAIL，結果貼回 PR。不 merge，production 只讀。PR base 與 preview 規則以目標 repo 的 CLAUDE.md／AGENTS.md 為準。
 
 ### Fixed
 - **`/worktree` 的 cleanup 預設只看當前 repo，且不認 `clean`／`clear`**：使用者打「clear worktree」時參數是 `clean`，子指令表沒有對應，結果只清了當前 repo 的 1 個，全機其實有 93 個、25 個可清。現在 `cleanup`、`clean`、`clear`、`清理`、`清除` 都導向 cleanup；cleanup 預設跨 repo（呼叫 `scripts/worktree-cleanup.sh`：dry-run 表格、AskUserQuestion 確認、`--fetch --apply`、與核准清單對帳），`cleanup --here` 才只清當前 repo；不在表裡的輸入改走 status 並列出可用子指令，不讓模型猜。補上沒有 remote 的 repo（狀態 `local`）改對照本地 base 判定的步驟與「branch ref 在就不會掉 commit」的說明。
@@ -798,7 +804,8 @@ Notion 已將主網域遷至 `notion.com` 並新增 `app.notion.com/p/...` 連�
 - `/assist`: 萬用助手，智慧路由至最佳 agent pipeline
 
 <!-- 版本比較連結（Keep a Changelog 慣例）；補歷史版本連結時比照下方格式沿用即可 -->
-[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.8.0...HEAD
+[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.9.0...HEAD
+[v3.9.0]: https://github.com/ashe-li/agent-skills/compare/v3.8.0...v3.9.0
 [v3.8.0]: https://github.com/ashe-li/agent-skills/compare/v3.7.0...v3.8.0
 [v3.7.0]: https://github.com/ashe-li/agent-skills/compare/v3.6.1...v3.7.0
 [v3.6.1]: https://github.com/ashe-li/agent-skills/compare/v3.6.0...v3.6.1

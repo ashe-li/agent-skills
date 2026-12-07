@@ -118,6 +118,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/blast-radius`](#blast-radius--改動會在別處弄壞什麼) | 改共用元件或 shared API 前，找出安全所依賴的那一個事實並實跑證明（證據 5 級） |
 | [`/rca`](#rca--四路平行-rca--對抗式彙整) | 告警（Sentry／Grafana／CI）→ 四路唯讀平行調查 → 用新證據裁決矛盾 → 根因＋falsifier＋修復 PR 草稿 |
 | [`/alert-triage`](#alert-triage--firing-alert-live-data-rca--分類) | firing Grafana/Loki alert → live-data RCA → 分類 benign vs real；real 才開 guardrail PR，report 沉澱到 KB |
+| [`/hotfix-fix`](#hotfix-fix--內容交給-subagent-實作--上線分支-pr-掛-preview--preview-驗收) | 指令後面的內容原文交給 subagent 拆任務實作 → 上線分支 PR 掛 preview → fresh-context 驗收員在 preview 逐項檢查並貼回 PR，不 merge |
 
 ---
 
@@ -399,6 +400,22 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 - **HITL Gates（G1–G4）**：開 PR、動後端資源等不可逆動作前停下來等使用者確認
 - 附 `fixtures/`：5 個代表案例（imgproxy 422、CF Tunnel 404、ARC arm64 cold-start、cert-manager webhook、Loki OOM）與驗收結果，作為分類決策的回歸樣本
 - 與 `/rca` 互補：只需判斷單一 Grafana alert 是 benign 還是 real 用 `alert-triage`；要跨 metrics／git／KB／infra 交叉比對時用 `/rca`
+
+</details>
+
+### `/hotfix-fix` — 內容交給 subagent 實作 → 上線分支 PR 掛 preview → preview 驗收
+
+用法是 `/hotfix-fix <內容>`。內容可以是要修的問題、錯誤訊息、Sentry／Loki 線索或驗收條件，可以有多項。主對話不先調查，把內容原文交給 subagent。
+
+<details>
+<summary>Features</summary>
+
+- **內容原文照轉**：派工 prompt 用引用區塊放使用者原文，主對話的補充另起一段標明，不摘要、不改寫
+- **實作 subagent 自己拆任務**：每項寫出「完成的樣子」與「在 preview 怎麼看得出來」，修之前先找證據，修正前紅修正後綠
+- **上線分支 PR 掛 preview**：從上線分支開 worktree 與分支，PR base 與 preview label 以目標 repo 的 CLAUDE.md／AGENTS.md 為準，沒寫上線分支才用 `hotfix`
+- **實作與驗收分開**：preview 部署後另派 fresh-context 驗收員，只給原文、任務清單與 URL，逐項 PASS／FAIL，先確認 preview 跑的是 PR head；FAIL 交回實作修，同一項二度 FAIL 就問使用者
+- **不 merge、production 只讀**；驗收結果貼成 PR comment，回收前把教訓寫進 KB
+- 與 `/rca`、`alert-triage` 的分工：要判斷告警真假用 `alert-triage`，要跨 metrics／git／KB／infra 完整 RCA 用 `/rca`，要把一段交辦內容直接修到 preview 驗過用 `/hotfix-fix`
 
 </details>
 

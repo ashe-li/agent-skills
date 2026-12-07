@@ -33,7 +33,14 @@ ls plans/active/*.md 2>/dev/null
 - 是否有 `## 驗證` 或 `## Verification` 段落
 - 是否有 `## Industry & Standards Reference` 段落
 
-列出 plan 裡所有 step 作為追蹤清單，逐項標記完成狀態。**先按 canonical S-code 格式抓**（`- [ ] **S1.1** — <title>`，phase 為其上方最近的 `###` 標頭）；抓不到再退回舊的標頭式格式（`## Phase X` / `### Step X.Y`）。**兩種都抓到空清單就停下來問使用者，不要當作「0 個 step」繼續**——空清單會讓 Step 3 的完成率失去意義。
+列出 plan 裡所有 step 作為追蹤清單，逐項標記完成狀態。**先按 canonical S-code 格式抓**（`- [ ] **S1.1** — <title>`，phase 為其上方最近的 `###` 標頭）；抓不到再退回舊的標頭式格式（`## Phase X` / `### Step X.Y`）。
+
+**兩種都抓不到（非標準 plan，常見於手寫或未經 `/design` 的計畫）**：不要停下來問，改用 plan 裡可逐項核對的內容當清單，依序取第一個存在的：
+
+1. 步驟段（如 `## 執行步驟`、`## Steps`）底下的頂層編號或勾選清單
+2. 目標／交付物清單：要做或要移除的項目、範圍清單、驗收條件，一項一列
+
+清單來源要寫在 Step 3 驗證表的上一行，例如「非標準格式，以目標清單（5 項）核對」，讓之後讀的人知道分母從哪來。只有連可核對的項目都沒有（全文只有敘述）時才停下來問使用者。**不論哪種來源，都不要當作「0 個 step」繼續**——空清單會讓 Step 3 的完成率失去意義。
 
 **完成率的分母是這份清單的長度**（即 plan 內實際的 step 數），不是 task 數——`TaskCreate` 在預設模型上不存在（見 [`rules/task-tracking-availability.md`](../rules/task-tracking-availability.md)），拿 task 數當分母會在無工具環境直接歸零。session 若有 Task 工具，可另外用 `TaskCreate` 鏡射這份清單。
 

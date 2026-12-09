@@ -13,7 +13,7 @@ argument-hint: [PR 號碼或 PR URL]
 
 ## 執行模式：精簡（預設）／完整
 
-**預設跑精簡模式，目標約 5 分鐘內寫回 PR。** 完整模式只在兩種情況跑：使用者明說「完整驗證／完整模式」，或大型批次（>200 檔）。
+**預設跑精簡模式，目標約 5 分鐘內寫回 PR。** 完整模式只在兩種情況跑：使用者明說「完整驗證／完整模式」，或大型批次（>200 檔）。要不要跑完整模式在派工前決定，不要派出去之後才傳訊息改模式：訊息要等 agent 下一次 tool call 才送達，已經做完的步驟不會回收。
 
 精簡模式相對完整模式拿掉的步驟（其餘照原步驟走）：
 
@@ -38,7 +38,7 @@ gh pr list --repo <repo> --state merged --base <head> --search "merged:>$LAST" -
 
 不論哪個模式都保留：證據只取自 diff，不取自 commit message；「無法佐證」的說法不進 body；批次內自我修正不列為 Bug Fix。
 
-依據：2026-12-01 web-app 一支 release PR（28 commits／70 檔）實測，完整模式光 ledger agent 就跑了約 11 分鐘、33 次 tool call，lint 與檔案聯集比對都過了，沒有抓到任何錯誤。真正改變 body 內容的只有三件事：批次內自我修正的判定、被後續 commit 推翻的說法，以及 diff 佐證不了的說法。
+依據：2026-12-01 web-app 一支 release PR（28 commits／70 檔）實測，完整模式光 ledger agent 就跑了約 11 分鐘、33 次 tool call，lint 與檔案聯集比對都過了，沒有抓到任何錯誤。真正改變 body 內容的只有三件事：批次內自我修正的判定、被後續 commit 推翻的說法，以及 diff 佐證不了的說法。2026-12-09 web-app 另一支 release PR（83 commits／222 檔）跑完整模式，ledger agent 跑了約 19 分鐘、66 次 tool call。查核指令本身只花約 1 分鐘，約 7 分鐘耗在 ledger 組裝 script 每修一次 lint 格式就把 26 條證據指令全部重跑，前後約 8 輪。
 
 ## 模型路由（誰做哪一步）
 
@@ -147,10 +147,13 @@ gh api repos/<repo>/compare/<base>...<head> \
 
 四項查核做完、**動筆寫 body 之前**，依 `evidence-gate` 第 1 節的格式列 ledger：一張總表（只留編號、PR、分類、說法、判定五欄），加每條說法一個小節，證據指令放小節內的 bash fenced block，不放表格儲存格：
 ````markdown
+## 總表
+
 | # | PR# | 分類 | 說法（一行） | 判定 |
 |---|---|---|---|---|
 | 1 | NNNN | Features | 新增 `utils/foo.ts`，status=added | 正確 |
 | 2 | NNNN | Improvements | 本機 12 suites 全綠 | 無法佐證（不進 body，改指向 check runs）|
+
 ## 1. 新增 `utils/foo.ts`，status=added
 ```bash
 gh api repos/<repo>/compare/<base>...<head> --jq '.files[] | select(.filename=="utils/foo.ts") | .status'
@@ -159,7 +162,11 @@ gh api repos/<repo>/compare/<base>...<head> --jq '.files[] | select(.filename=="
 判定：PASS
 ````
 
-- **`分類` 欄填 Step 2 與上方第 3、4 項查核後的最終歸類**（Features／Bug Fixes／Improvements）。Step 3 照這一欄把 bullet 放進對應 section，不重做分類；委派時，分類結果靠這一欄交回主對話。總表判定 **正確** = 小節的 PASS、**無法佐證** = UNVERIFIABLE；ledger 最終只留這兩種。作者交出前每條指令先自己跑一次、貼實際輸出，再跑 `python3 scripts/claim_schema.py lint <ledger 檔>`（腳本不存在就照格式手寫、逐條自己跑）。
+- **`分類` 欄填 Step 2 與上方第 3、4 項查核後的最終歸類**（Features／Bug Fixes／Improvements）。Step 3 照這一欄把 bullet 放進對應 section，不重做分類；委派時，分類結果靠這一欄交回主對話。總表判定 **正確** = 小節的 PASS、**無法佐證** = UNVERIFIABLE；ledger 最終只留這兩種。產 ledger 一律走 `scripts/claim_schema.py` 的三步，**禁止自己寫組裝 script**（實測自寫 script 每次排版都把 26 條證據指令全部重跑，約 8 輪、7 分鐘）：
+  1. 把每條宣稱寫進 `claims.json`（每條 `n`／`pr`／`category`／`claim`／`command`／`verdict`，UNVERIFIABLE 的 `command` 寫 `null`；頂層可選 `appendix`），先跑 `python3 scripts/claim_schema.py run claims.json`：只執行還沒有輸出快取的條目，輸出寫回同一個 JSON，失敗或 timeout 記在該條、不中斷其他條。
+  2. `python3 scripts/claim_schema.py render claims.json -o <ledger 檔>`：只讀 JSON 排版（不執行指令），先出 `## 總表`，再每條一個小節，最後是附錄；輸出缺漏會拒絕並列出條目。附錄段落用**非數字開頭**的二級標題（如 `## 檔案聯集對帳`），lint 視為邊界、底下的內容不算進任何宣稱。
+  3. `python3 scripts/claim_schema.py lint <ledger 檔>` 確認 0 錯誤。
+  格式有問題只改 JSON 再 `render`，不重跑指令；只有改寫過說法或指令的條目，才用 `run --only <n,n>` 重跑。腳本不存在時照上方格式手寫、逐條自己跑一次貼實際輸出。委派時把這一整段（三步與「禁止自寫組裝 script」）寫進派工 prompt。
 - **證據只能來自 diff**：`gh api .../compare`、`gh pr view <PR> --json files`、`git show <base>:<path>` 等；**commit message 與 PR 標題不能當證據**（只能用來定位該查哪段 diff，見上方 Step 2.5 開頭與 `evidence-gate` 第 2 節）。
 - 說法與證據矛盾（如否定式敘述被檔案清單推翻）時，先依上方四項改寫成 diff 支持的版本（補 scope 限定詞），以改寫後的說法**重列**再判定。**判定「無法佐證」的說法不得進 body**：改寫成可查證的版本重列，或整條剔除，不保留原句。
 - 委派時沿用上方規則由 agent 產 ledger（prompt 要求不變，輸出為本格式）。agent 把 ledger 寫到下一條的路徑，回報只給路徑、各判定的條數、被改寫或剔除的說法清單；主對話讀回該檔再進 Step 3。ledger 落檔 `.verification/YYYY-MM-DD/release-pr-<PR>-claim-ledger.md`（沿用 `evidence-gate` 第 3 節路徑），不得刪除；Step 4.5 的驗收員要用它。**不設人工關卡**：ledger 產完直接進 Step 3，整條鏈跑完才回報使用者。

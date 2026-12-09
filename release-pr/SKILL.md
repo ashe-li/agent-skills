@@ -13,7 +13,7 @@ argument-hint: [PR 號碼或 PR URL]
 
 ## 執行模式：精簡（預設）／完整
 
-**預設跑精簡模式，目標約 5 分鐘內寫回 PR。** 完整模式只在使用者明說「完整驗證／完整模式」時跑；大型批次（>200 檔）也預設跑精簡模式，不自動切換。要不要跑完整模式在派工前決定，不要派出去之後才傳訊息改模式：訊息要等 agent 下一次 tool call 才送達，已經做完的步驟不會回收。
+**預設跑精簡模式，目標約 5 分鐘內寫回 PR。** 完整模式只在兩種情況跑：使用者明說「完整驗證／完整模式」，或大型批次（>200 檔）。要不要跑完整模式在派工前決定，不要派出去之後才傳訊息改模式：訊息要等 agent 下一次 tool call 才送達，已經做完的步驟不會回收。
 
 精簡模式相對完整模式拿掉的步驟（其餘照原步驟走）：
 
@@ -38,7 +38,7 @@ gh pr list --repo <repo> --state merged --base <head> --search "merged:>$LAST" -
 
 不論哪個模式都保留：證據只取自 diff，不取自 commit message；「無法佐證」的說法不進 body；批次內自我修正不列為 Bug Fix。
 
-依據：2026-12-01 web-app 一支 release PR（28 commits／70 檔）實測，完整模式光 ledger agent 就跑了約 11 分鐘、33 次 tool call，lint 與檔案聯集比對都過了，沒有抓到任何錯誤。真正改變 body 內容的只有三件事：批次內自我修正的判定、被後續 commit 推翻的說法，以及 diff 佐證不了的說法。2026-12-09 web-app 另一支 release PR（83 commits／222 檔）因為超過 200 檔被自動切成完整模式，ledger agent 跑了約 19 分鐘、66 次 tool call。查核指令本身只花約 1 分鐘，約 7 分鐘耗在 ledger 組裝 script 每修一次 lint 格式就把 26 條證據指令全部重跑，前後約 8 輪。
+依據：2026-12-01 web-app 一支 release PR（28 commits／70 檔）實測，完整模式光 ledger agent 就跑了約 11 分鐘、33 次 tool call，lint 與檔案聯集比對都過了，沒有抓到任何錯誤。真正改變 body 內容的只有三件事：批次內自我修正的判定、被後續 commit 推翻的說法，以及 diff 佐證不了的說法。2026-12-09 web-app 另一支 release PR（83 commits／222 檔）跑完整模式，ledger agent 跑了約 19 分鐘、66 次 tool call。查核指令本身只花約 1 分鐘，約 7 分鐘耗在 ledger 組裝 script 每修一次 lint 格式就把 26 條證據指令全部重跑，前後約 8 輪。
 
 ## 模型路由（誰做哪一步）
 

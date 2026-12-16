@@ -5,6 +5,7 @@
 ## [Unreleased]
 
 ### Added
+- **`scripts/hooks/idle-loop-guard.py`：自動續推只在空轉時用 `"continue": false` 停下**。一個 `/goal` 停在 Requires-Approval 的 S0.6，評估者判定「使用者核准後仍可達成」而續推，同一個唯讀 `plan_runner next` 重跑 4,740 輪、約 10.5 小時，吃掉大量週用量。PostToolUse（Bash）看到 plan 只剩核准關卡，或同一指令連 3 次相同輸出就停；Stop 在自動續推中連 3 輪沒改檔、最後指令輸出沒變就停。Edit／Write 會歸零，錯誤一律 fail-open。安裝見 `docs/hooks-setup.md` 第五節。測試：`scripts/tests/test_idle_loop_guard.py`。
 - **`claim_schema.py run` / `render` 子指令，`lint` 允許附錄段落**：完整模式的 ledger 原本靠 agent 自寫組裝 script，每次排版都重跑全部證據指令，又被 lint 因附錄標題（`BAD-HEADING`）與附錄 bash block 被算進最後一條宣稱（`MULTI-BLOCK`）退回。現在 `run <claims.json>` 只對沒有輸出快取的條目執行（`--only`／`--all` 強制重跑，失敗或 timeout 記在該條、不中斷其他條，原子寫回），`render` 只讀 JSON 產出通過 lint 的 ledger（總表、每條小節、附錄；輸出缺漏拒絕、過長截斷、內含 fence 或直線字元會自動處理）；非數字開頭的二級標題視為附錄邊界，底下內容不屬於任何宣稱。數字開頭但格式錯的標題仍報 `BAD-HEADING`。測試：`scripts/tests/test_claim_ledger.py`。
 
 ### Changed

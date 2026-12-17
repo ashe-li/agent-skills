@@ -1,6 +1,6 @@
 # Hook 設定
 
-本 repo 有四組一次性安裝的 hook，彼此獨立，可只裝其中一部分：
+本 repo 有五組一次性安裝的 hook，彼此獨立，可只裝其中一部分：
 
 | 章節 | Hook 類型 | 做什麼 | 搭配 |
 |------|-----------|--------|------|
@@ -8,6 +8,7 @@
 | [二](#二plan-dag-推進-stop-hook) | `Stop` | 每輪結束查 plan state，把下一步注入回模型 | `/plan-run` |
 | [三](#三情境型-rules-的觸發式安裝userpromptsubmit) | `UserPromptSubmit` | 命中情境時注入規則重點，取代常駐 rule | `rules/` |
 | [四](#四驗證-gate-hookpretooluseposttoolusestop) | `PreToolUse`、`PostToolUse`、`Stop` | 開 PR 前要有快檢 receipt；結束前本 session 動過的 PR 要有驗收與 CI receipt | `/verify-change`、`/pr` |
+| [五](#五空轉保護-hookposttoolusestop) | `PostToolUse`、`Stop` | `/goal` 或 Stop hook 自動續推卻只重跑同一個檢查時，用 `"continue": false` 停下 | `/plan-run`、`/goal` |
 
 ---
 
@@ -750,3 +751,59 @@ EOF
 - hook payload 的欄位（`session_id`、`cwd`、`tool_input.command`、`tool_response`、`stop_hook_active`）取不到時一律不擋。其中 PostToolUse 缺 `tool_response` 時照常判斷、照常關聯、不打標記，只記一筆 `payload-no-tool-response`；這些欄位的形狀還沒有在真實 session 驗證過，安裝後先用這筆紀錄核對。
 - hook 的輸入格式（上述欄位的名稱與形狀、PreToolUse 以 exit 2 擋下）目前只以 stdin JSON 的測試驗證，尚未在真實 Claude Code session 驗證。安裝後先做第 7 節的自檢，再開一個真實 session 確認決策紀錄有寫入；欄位對不上時 gate 會全部放行，看起來像「沒有東西要擋」。
 - 總時限（8 秒）或未預期例外造成的放行，會盡力寫一筆 decision `allow`、reason code `hook-timeout` 或 `hook-error`（`path` 為當時所在的路徑）；狀態目錄本身不可用時連這筆都寫不出來。
+
+---
+
+# 五、空轉保護 Hook（PostToolUse、Stop）
+
+2026-12-15 一個 `/goal` 停在 Requires-Approval 的 S0.6，評估者判定「使用者核准後仍可達成」而一直續推，同一個唯讀 `plan_runner next` 重跑 4,740 輪、約 10.5 小時。`scripts/hooks/idle-loop-guard.py` 在以下情況回 `{"continue": false, "stopReason": ...}`（Claude Code 讓它優先於其他 hook 的 `decision: "block"`），使用者看到停止原因：
+
+- **PostToolUse（Bash）**：只看真的執行 `plan_runner.py next` 的指令（grep／sed／cat 讀原始碼不算）。主要依據是 plan_runner 印出的 `Idle streak: N`（md）或 `"idle_streak": N`（json），N ≥ 3 且自上次 `next` 之後沒有 Edit／Write 時才停：連續 N 次 `next` 的進度指紋（已完成、失敗、進行中、需核准、ready 清單）都沒變。備援是輸出同時有 `## 需核准` 與 `(no ready / in_progress / blocked steps)`，也就是 plan 只剩等人核准的 step；或同一個 `next` 指令連續 3 次得到相同輸出。
+- 沒有進度的 `next` 只更新 state 裡的計數，不改寫 `updated_at`。
+- **Stop**：在自動續推（`stop_hook_active` 為 true）的情況下，連續 3 輪沒有 Edit／Write／NotebookEdit，最後一個 Bash 指令與輸出也沒變。人自己打下一句話不算。
+
+任何 Edit／Write／MultiEdit／NotebookEdit 會把計數歸零。狀態存在 `~/.claude/idle-loop-guard/<session_id>.json`，7 天後自動清掉。門檻用 `IDLE_LOOP_GUARD_LIMIT` 調整（預設 3）。所有錯誤路徑都 exit 0 且不輸出，壞掉時等於沒裝，不會擋住任何 session。
+
+已知限制：手動跑 `plan_runner next` 查狀態、剛好只剩核准關卡時，這一輪也會被停下，原因會顯示在畫面上。尚未在真實 `/goal` 迴圈裡驗證 `continue: false` 一定壓得過 `/goal` 評估者，裝好後建議拿一份只剩核准關卡的小 plan 試一次。
+
+## 1. 複製 script
+
+```bash
+mkdir -p ~/.claude/hooks
+cp scripts/hooks/idle-loop-guard.py ~/.claude/hooks/idle-loop-guard.py
+chmod +x ~/.claude/hooks/idle-loop-guard.py
+```
+
+## 2. Additive 編輯 `~/.claude/settings.json`
+
+先備份，再在 `hooks.PostToolUse` 與 `hooks.Stop` 陣列**末端各追加一個物件**，不動既有的 hook：
+
+```bash
+cp ~/.claude/settings.json ~/.claude/settings.json.bak.$(date +%Y%m%d%H%M%S)
+```
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [ { "type": "command", "command": "python3 ~/.claude/hooks/idle-loop-guard.py", "timeout": 5 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "python3 ~/.claude/hooks/idle-loop-guard.py", "timeout": 5 } ] }
+    ]
+  }
+}
+```
+
+## 3. 驗證
+
+```bash
+python3 -c "import json,os; json.load(open(os.path.expanduser('~/.claude/settings.json')))" && echo "JSON OK"
+printf '%s' '{"session_id":"probe","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"x"},"tool_response":{"stdout":"## 需核准 (1): S1\n(no ready / in_progress / blocked steps)"}}' \
+  | python3 ~/.claude/hooks/idle-loop-guard.py
+rm -f ~/.claude/idle-loop-guard/probe.json
+```
+
+第二個指令應印出 `"continue": false`。搭配的行為規則見知識庫 rules「/goal 迴圈碰到需人核准的 step 就要停，不可空轉」。
+

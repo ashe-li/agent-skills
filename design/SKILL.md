@@ -290,10 +290,10 @@ plan 寫入後，把所有「怎麼執行」的決策**合併成一次 AskUserQu
    > State 已初始化於 `<state_path>`。
    > 下一道指令就會自己跑下去：
    > ```text
-   > /goal plans/active/<slug>.md 的所有 step 都已 completed 或 skipped——判準是 plan_runner.py 的
-   > 輸出出現 Progress: N/N；或同一個 step 連續 2 輪沒有前進。尚未達成時，下一輪第一個
-   > 動作必須是跑 python3 ~/Documents/agent-skills/scripts/plan_runner.py next plans/active/<slug>.md，
-   > 照它印出的三行做完並回報 complete，不要問使用者是否繼續。
+   > /goal plans/active/<slug>.md 的所有 step 都已 completed 或 skipped——判準是 plan_runner.py next
+   > --format json 的輸出 summary.all_done 為 true；或同一個 step 連續 2 輪沒有前進。尚未達成時，下一輪第一個
+   > 動作必須是跑 python3 ~/Documents/agent-skills/scripts/plan_runner.py next plans/active/<slug>.md --format json，
+   > 照 ready_steps_new 裡的每一項做完並回報 complete，不要問使用者是否繼續。
    >
    > 現在開始推進，每輪盡量多推幾步。
    > ```

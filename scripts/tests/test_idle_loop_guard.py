@@ -18,6 +18,12 @@ GATE_OUTPUT = (
     "(no ready / in_progress / blocked steps)\n"
 )
 NEXT_CMD = "python3 plan_runner.py next plans/active/x.md"
+STREAK_OUTPUT = (
+    "Progress: 34/50\n"
+    "(no ready / in_progress / blocked steps)\n"
+    "Idle streak: {n}\n"
+)
+IDLE_LIMIT_PLUS_ONE = 4
 
 
 class IdleLoopGuardTests(unittest.TestCase):
@@ -92,6 +98,42 @@ class IdleLoopGuardTests(unittest.TestCase):
             proc = subprocess.run([sys.executable, str(HOOK)], input=raw,
                                   capture_output=True, text=True, env=env, timeout=30)
             self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+
+    def test_reading_plan_runner_source_is_never_counted(self):
+        # Reading the script shows the same words the gate looks for; that is
+        # not a run of `next`, so it must never stop the loop.
+        for command in ("grep -n next scripts/plan_runner.py",
+                        "sed -n '1,80p' scripts/plan_runner.py",
+                        "cat scripts/plan_runner.py | grep next"):
+            for _ in range(IDLE_LIMIT_PLUS_ONE):
+                self.assertIsNone(self.bash(GATE_OUTPUT, command=command)[1], command)
+
+    def test_repeated_source_reads_do_not_trip_the_repeat_check(self):
+        for _ in range(IDLE_LIMIT_PLUS_ONE):
+            self.assertIsNone(self.bash(GATE_OUTPUT, command="grep -n PLAN plan_runner.py")[1])
+
+    def test_status_subcommand_is_not_counted(self):
+        for _ in range(IDLE_LIMIT_PLUS_ONE):
+            self.assertIsNone(
+                self.bash(GATE_OUTPUT, command="python3 scripts/plan_runner.py status p.md")[1])
+
+    def test_idle_streak_line_stops_the_loop_at_the_limit(self):
+        rc, out = self.bash(STREAK_OUTPUT.format(n=3))
+        self.assertEqual(rc, 0)
+        self.assertIs(out["continue"], False)
+        self.assertIn("3 次 next", out["stopReason"])
+
+    def test_idle_streak_below_the_limit_passes(self):
+        self.assertEqual(self.bash(STREAK_OUTPUT.format(n=2))[1], None)
+
+    def test_idle_streak_line_from_a_non_next_command_is_ignored(self):
+        self.assertIsNone(
+            self.bash(STREAK_OUTPUT.format(n=3), command="grep -rn 'Idle streak' scripts/")[1])
+
+    def test_global_format_flag_before_next_still_counts(self):
+        rc, out = self.bash(STREAK_OUTPUT.format(n=3),
+                            command="python3 scripts/plan_runner.py --format md next plans/x.md")
+        self.assertIs(out["continue"], False)
 
 
 if __name__ == "__main__":

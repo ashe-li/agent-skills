@@ -12,10 +12,12 @@ This hook runs on two events and answers with `"continue": false` (which
 Claude Code ranks above any other hook's `decision: "block"`) when it sees
 an idle loop:
 
-* PostToolUse (Bash): the tool output shows a plan that only waits on a
-  human approval (plan_runner's `## 需核准` section together with
-  `(no ready / in_progress / blocked steps)`), or the same command has
-  produced the same output IDLE_LIMIT times in a row.
+* PostToolUse (Bash), only for a run of `plan_runner.py next` (reading the
+  script with grep / sed / cat never counts): plan_runner reports
+  `Idle streak: N` with N >= IDLE_LIMIT (no progress across N runs), or the
+  output shows a plan that only waits on a human approval (`## 需核准` with
+  `(no ready / in_progress / blocked steps)`, the fallback), or the same
+  `next` output has come back IDLE_LIMIT times in a row.
 * Stop: IDLE_LIMIT turns in a row ended with no file change and the same
   last Bash fingerprint as the turn before.
 
@@ -31,6 +33,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -42,6 +45,14 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 APPROVAL_GATE = "## 需核准"
 NOTHING_READY = "(no ready / in_progress / blocked steps)"
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+PLAN_RUNNER_SCRIPT = "plan_runner.py"
+PLAN_RUNNER_SUBCOMMANDS = frozenset((
+    "init", "next", "start", "complete", "fail", "skip", "status", "report", "index",
+    "reset", "set-parent", "dag", "attach", "detach", "pause", "resume", "pointer",
+    "doctor", "approve", "normalize", "preflight", "log-out-of-scope",
+))
+SHELL_SEPARATORS = re.compile(r"&&|\|\||;|\|")
+IDLE_STREAK_RE = re.compile(r"^Idle streak: (\d+)\s*$", re.MULTILINE)
 
 
 def _state_path(session_id: str) -> Path | None:
@@ -101,6 +112,31 @@ def _approval_ids(output: str) -> str:
     return match.group(1).strip() if match else "?"
 
 
+def _is_interpreter(token: str) -> bool:
+    return os.path.basename(token).startswith("python")
+
+
+def _is_plan_runner_next(command: str) -> bool:
+    """True only when a shell segment runs `plan_runner.py ... next` itself.
+
+    Reading the script (grep / sed / cat on plan_runner.py) is not a run, even
+    when the text read contains the same words, so it must never count.
+    """
+    for segment in SHELL_SEPARATORS.split(command):
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            continue
+        for i, token in enumerate(tokens[:3]):
+            if not token.endswith(PLAN_RUNNER_SCRIPT):
+                continue
+            runs_script = i == 0 or (i <= 2 and _is_interpreter(tokens[0]))
+            subcommand = next((t for t in tokens[i + 1:] if t in PLAN_RUNNER_SUBCOMMANDS), None)
+            if runs_script and subcommand == "next":
+                return True
+    return False
+
+
 def on_post_tool_use(payload: dict, state: dict) -> str | None:
     tool = payload.get("tool_name") or ""
     if tool in EDIT_TOOLS:
@@ -110,12 +146,22 @@ def on_post_tool_use(payload: dict, state: dict) -> str | None:
         return None
     command = str((payload.get("tool_input") or {}).get("command") or "")
     output = _tool_output(payload.get("tool_response"))
-    fp = _fingerprint(command, output)
-    if fp == state.get("last_fp"):
+    state["last_fp"] = _fingerprint(command, output)
+    if not _is_plan_runner_next(command):
+        state["same_tool_count"] = 0
+        return None
+
+    streak = IDLE_STREAK_RE.search(output)
+    if streak and int(streak.group(1)) >= IDLE_LIMIT:
+        return (f"idle-loop-guard：plan_runner 回報連續 {streak.group(1)} 次 next 沒有進度，"
+                "判定為空轉，已停止自動推進。")
+
+    fp = state["last_fp"]
+    if fp == state.get("last_next_fp"):
         state["same_tool_count"] = int(state.get("same_tool_count", 1)) + 1
     else:
         state["same_tool_count"] = 1
-    state["last_fp"] = fp
+    state["last_next_fp"] = fp
 
     if APPROVAL_GATE in output and NOTHING_READY in output:
         return (f"idle-loop-guard：plan 只剩需人核准的 step（{_approval_ids(output)}），"

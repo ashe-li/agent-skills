@@ -87,10 +87,10 @@ python3 ~/Documents/agent-skills/scripts/plan_runner.py preflight "$ARGUMENTS"
 一道指令，接著就會自己跑下去：
 
 ```text
-/goal <plan 路徑> 的所有 step 都已 completed 或 skipped——判準是 plan_runner.py 的
-輸出出現 Progress: N/N；或同一個 step 連續 2 輪沒有前進。尚未達成時，下一輪第一個
-動作必須是跑 python3 ~/Documents/agent-skills/scripts/plan_runner.py next <plan 路徑>，
-照它印出的三行做完並回報 complete，不要問使用者是否繼續。
+/goal <plan 路徑> 的所有 step 都已 completed 或 skipped——判準是 plan_runner.py next
+--format json 的輸出 summary.all_done 為 true；或同一個 step 連續 2 輪沒有前進。尚未達成時，
+下一輪第一個動作必須是跑 python3 ~/Documents/agent-skills/scripts/plan_runner.py next <plan 路徑> --format json，
+照 ready_steps_new 裡的每一項做完並回報 complete，不要問使用者是否繼續。
 
 現在開始推進，每輪盡量多推幾步。
 ```
@@ -98,7 +98,7 @@ python3 ~/Documents/agent-skills/scripts/plan_runner.py preflight "$ARGUMENTS"
 三處都是刻意的，改寫時不要弄丟：
 
 - **「下一輪先跑 `next`」寫在 goal 條件裡，不是只寫在後面那段 prompt。** `/goal` 的評估者每輪都會把 feedback 注入回來，條件裡的句子等於每輪重述一次；而 `next` 讀的是**磁碟上的 state file**，不依賴 transcript——這正好補掉 `/goal` 沒有狀態記憶、compaction 後看不到已完成部分的弱點
-- **終止條件用 `Progress: N/N`。** 評估者**不跑指令、不讀檔**，只讀 Claude 已經 surface 到對話裡的東西；而 `plan_runner.py` 每次 transition 的 output 都會帶出這一行（`complete` 的首行是 `# completed: <step>`，緊接的 state view 區塊首行即 `Progress: N/M`），不必額外補跑 `index` 之類的指令去餵它（那只會稀釋訊噪比）
+- **終止條件用 `Progress: N/N`。** 評估者**不跑指令、不讀檔**，只讀 Claude 已經 surface 到對話裡的東西；而 `plan_runner.py` 每次 transition 的 output 都會帶出這一行（`complete` 的首行是 `# completed: <step>`，緊接的 state view 區塊首行即 `Progress: N/M`），不必額外補跑 `index` 之類的指令去餵它（那只會稀釋訊噪比）。模板的 `next` 改用 `--format json` 後，判準欄位是 `summary.progress`（`N/M`）與 `summary.all_done`；文字 `Progress` 行只出現在 md 輸出
 - **「連續 2 輪沒有前進」是逃生口。** 評估者沒有外部計時器，要 bound 就得把子句寫進條件本身
 
 跑完或中途停下後，`/clear`、compaction、開新 session 都會讓 `/goal` 消失——**state file 還在**，重下一次同樣的 `/goal` 就接上，不是資料遺失。受不了每次重打就改模式 B。

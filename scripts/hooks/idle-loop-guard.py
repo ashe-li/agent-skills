@@ -51,8 +51,11 @@ PLAN_RUNNER_SUBCOMMANDS = frozenset((
     "reset", "set-parent", "dag", "attach", "detach", "pause", "resume", "pointer",
     "doctor", "approve", "normalize", "preflight", "log-out-of-scope",
 ))
-SHELL_SEPARATORS = re.compile(r"&&|\|\||;|\|")
-IDLE_STREAK_RE = re.compile(r"^Idle streak: (\d+)\s*$", re.MULTILINE)
+SHELL_SEPARATORS = re.compile(r"&&|\|\||;|\||\n")
+SHELL_NOISE_RE = re.compile(r"\$\(|[()`{}]")
+ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Text form ("Idle streak: N", md) and JSON form ("idle_streak": N) of the counter.
+IDLE_STREAK_RE = re.compile(r'^Idle streak: (\d+)\s*$|"idle_streak":\s*(\d+)', re.MULTILINE)
 
 
 def _state_path(session_id: str) -> Path | None:
@@ -124,9 +127,11 @@ def _is_plan_runner_next(command: str) -> bool:
     """
     for segment in SHELL_SEPARATORS.split(command):
         try:
-            tokens = shlex.split(segment)
+            tokens = shlex.split(SHELL_NOISE_RE.sub(" ", segment))
         except ValueError:
             continue
+        while tokens and ENV_ASSIGN_RE.match(tokens[0]):
+            tokens = tokens[1:]
         for i, token in enumerate(tokens[:3]):
             if not token.endswith(PLAN_RUNNER_SCRIPT):
                 continue
@@ -137,24 +142,41 @@ def _is_plan_runner_next(command: str) -> bool:
     return False
 
 
+def _idle_streak(output: str) -> int | None:
+    match = IDLE_STREAK_RE.search(output)
+    if match is None:
+        return None
+    return int(match.group(1) or match.group(2))
+
+
+def _without_streak(output: str) -> str:
+    """The counter changes on every idle run; it must not make an idle output look new."""
+    return IDLE_STREAK_RE.sub("", output)
+
+
 def on_post_tool_use(payload: dict, state: dict) -> str | None:
     tool = payload.get("tool_name") or ""
     if tool in EDIT_TOOLS:
-        state.update(same_tool_count=0, idle_stops=0, edited_this_turn=True)
+        state.update(same_tool_count=0, idle_stops=0, edited_this_turn=True,
+                     edited_since_next=True)
         return None
     if tool != "Bash":
         return None
     command = str((payload.get("tool_input") or {}).get("command") or "")
     output = _tool_output(payload.get("tool_response"))
-    state["last_fp"] = _fingerprint(command, output)
+    state["last_fp"] = _fingerprint(command, _without_streak(output))
     if not _is_plan_runner_next(command):
         state["same_tool_count"] = 0
         return None
 
-    streak = IDLE_STREAK_RE.search(output)
-    if streak and int(streak.group(1)) >= IDLE_LIMIT:
-        return (f"idle-loop-guard：plan_runner 回報連續 {streak.group(1)} 次 next 沒有進度，"
-                "判定為空轉，已停止自動推進。")
+    # A run of `next` after an edit may be real work between two steps, so the
+    # counter alone does not stop it; only a run with no edit since the last one does.
+    edited = bool(state.get("edited_since_next"))
+    state["edited_since_next"] = False
+    streak = _idle_streak(output)
+    if streak is not None and streak >= IDLE_LIMIT and not edited:
+        return (f"idle-loop-guard：plan_runner 回報連續 {streak} 次 next 沒有進度，"
+                "且期間沒有改任何檔案，判定為空轉，已停止自動推進。")
 
     fp = state["last_fp"]
     if fp == state.get("last_next_fp"):

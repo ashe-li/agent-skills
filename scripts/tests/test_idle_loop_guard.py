@@ -2,6 +2,7 @@
 Claude Code runs it, so no real state file is ever touched."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -11,6 +12,24 @@ import unittest
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "idle-loop-guard.py"
+RUNNER = Path(__file__).resolve().parent.parent / "plan_runner.py"
+_spec = importlib.util.spec_from_file_location("idle_loop_guard_hook", HOOK)
+hook = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hook)
+GATED_PLAN = """# Gate Plan
+
+### Phase 1: Gate
+
+- [ ] S1 Approval-gated step
+  - Requires-Approval: true
+  - Files: `a.py`
+  - Action: do A
+
+- [ ] S2 Follow-up step
+  - Dependencies: S1
+  - Files: `b.py`
+  - Action: do B
+"""
 
 GATE_OUTPUT = (
     "Progress: 34/50\n"
@@ -133,6 +152,85 @@ class IdleLoopGuardTests(unittest.TestCase):
     def test_global_format_flag_before_next_still_counts(self):
         rc, out = self.bash(STREAK_OUTPUT.format(n=3),
                             command="python3 scripts/plan_runner.py --format md next plans/x.md")
+        self.assertIs(out["continue"], False)
+
+
+    def test_multiline_command_and_env_prefix_are_classified(self):
+        self.assertTrue(hook._is_plan_runner_next(
+            "cd ~/Documents/agent-skills\npython3 scripts/plan_runner.py next p.md"))
+        self.assertTrue(hook._is_plan_runner_next(
+            "PLAN_RUNNER_DEBUG=1 python3 scripts/plan_runner.py next p.md"))
+        self.assertTrue(hook._is_plan_runner_next(
+            "out=$(python3 scripts/plan_runner.py --format json next p.md)"))
+        self.assertFalse(hook._is_plan_runner_next("grep -n next scripts/plan_runner.py"))
+        self.assertFalse(hook._is_plan_runner_next(
+            "cat scripts/plan_runner.py | grep -n next"))
+
+
+class RealRunnerOutputTests(unittest.TestCase):
+    """Feed the hook the stdout of a real `plan_runner.py next`, not a hand-written string."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.home = Path(self._tmp.name).resolve()
+        (self.home / ".claude").mkdir()
+        self.plan = self.home / "gate-plan.md"
+        self.plan.write_text(GATED_PLAN, encoding="utf-8")
+        self.env = dict(os.environ, HOME=str(self.home))
+        init = subprocess.run([sys.executable, str(RUNNER), "init", str(self.plan), "--no-attach"],
+                              cwd=self.home, env=self.env, capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(init.returncode, 0, msg=init.stderr)
+
+    def next_stdout(self, fmt: str) -> tuple[str, str]:
+        command = f"python3 {RUNNER} next {self.plan} --format {fmt}"
+        proc = subprocess.run([sys.executable, str(RUNNER), "next", str(self.plan),
+                               "--format", fmt],
+                              cwd=self.home, env=self.env, capture_output=True, text=True,
+                              timeout=60)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        return command, proc.stdout
+
+    def hook(self, payload: dict) -> dict | None:
+        payload = dict(payload, session_id="real-runner")
+        proc = subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload),
+                              capture_output=True, text=True,
+                              env=dict(os.environ, HOME=str(self.home)), timeout=30)
+        out = proc.stdout.strip()
+        return json.loads(out) if out else None
+
+    def run_next(self, fmt: str) -> dict | None:
+        command, stdout = self.next_stdout(fmt)
+        return self.hook({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                          "tool_input": {"command": command},
+                          "tool_response": {"stdout": stdout, "stderr": ""}})
+
+    def edit(self) -> None:
+        self.hook({"hook_event_name": "PostToolUse", "tool_name": "Edit",
+                   "tool_input": {}, "tool_response": {}})
+
+    def test_json_runs_stop_on_the_third_idle_run(self):
+        self.assertIsNone(self.run_next("json"))
+        self.assertIsNone(self.run_next("json"))
+        out = self.run_next("json")
+        self.assertIs(out["continue"], False)
+        self.assertIn("3 次 next", out["stopReason"])
+
+    def test_md_runs_stop_within_three_rounds(self):
+        stopped_at = None
+        for round_no in range(1, 4):
+            if self.run_next("md") is not None:
+                stopped_at = round_no
+                break
+        self.assertIsNotNone(stopped_at, "hook did not stop the idle loop within 3 rounds")
+
+    def test_an_edit_since_the_last_run_holds_the_counter_back(self):
+        self.assertIsNone(self.run_next("json"))
+        self.assertIsNone(self.run_next("json"))
+        self.edit()
+        self.assertIsNone(self.run_next("json"))  # streak 3, but work happened in between
+        out = self.run_next("json")               # streak 4, nothing edited since
         self.assertIs(out["continue"], False)
 
 

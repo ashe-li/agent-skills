@@ -758,7 +758,7 @@ EOF
 
 2026-12-15 一個 `/goal` 停在 Requires-Approval 的 S0.6，評估者判定「使用者核准後仍可達成」而一直續推，同一個唯讀 `plan_runner next` 重跑 4,740 輪、約 10.5 小時。`scripts/hooks/idle-loop-guard.py` 在以下情況回 `{"continue": false, "stopReason": ...}`（Claude Code 讓它優先於其他 hook 的 `decision: "block"`），使用者看到停止原因：
 
-- **PostToolUse（Bash）**：只看真的執行 `plan_runner.py next` 的指令（grep／sed／cat 讀原始碼不算）。主要依據是 plan_runner 印出的 `Idle streak: N`（N ≥ 3）：連續 N 次 `next` 的進度指紋（已完成、失敗、進行中、需核准、ready 清單）都沒變。備援是輸出同時有 `## 需核准` 與 `(no ready / in_progress / blocked steps)`，也就是 plan 只剩等人核准的 step；或同一個 `next` 指令連續 3 次得到相同輸出。
+- **PostToolUse（Bash）**：只看真的執行 `plan_runner.py next` 的指令（grep／sed／cat 讀原始碼不算）。主要依據是 plan_runner 印出的 `Idle streak: N`（md）或 `"idle_streak": N`（json），N ≥ 3 且自上次 `next` 之後沒有 Edit／Write 時才停：連續 N 次 `next` 的進度指紋（已完成、失敗、進行中、需核准、ready 清單）都沒變。備援是輸出同時有 `## 需核准` 與 `(no ready / in_progress / blocked steps)`，也就是 plan 只剩等人核准的 step；或同一個 `next` 指令連續 3 次得到相同輸出。
 - 沒有進度的 `next` 只更新 state 裡的計數，不改寫 `updated_at`。
 - **Stop**：在自動續推（`stop_hook_active` 為 true）的情況下，連續 3 輪沒有 Edit／Write／NotebookEdit，最後一個 Bash 指令與輸出也沒變。人自己打下一句話不算。
 

@@ -46,7 +46,7 @@ git -C <repo> rev-parse --verify "origin/<上線分支>"
 1. 讀 repo 的 CLAUDE.md／AGENTS.md 並照做
 2. 把交辦內容拆成編號任務清單，每項寫出「完成的樣子」與「在 preview 怎麼看得出來」；內容含糊或任務彼此無關到不該放同一支 PR，就停下回報，不自行解讀
 3. 修之前先找證據：stack、觸發實例或重現步驟、出錯的程式位置；對外只允許公開 GET 與唯讀觀測查詢
-4. 從 origin/<上線分支> 開新 worktree 與分支，不在主 worktree 切分支；repo 用 husky 時新 worktree 先跑 `npx husky install`
+4. 從 origin/<上線分支> 開新 worktree 與分支，不在主 worktree 切分支；repo 用 husky 時，新 worktree 裝好依賴後跑 `pnpm exec husky install`（或對應 package manager 的 exec，用 repo 鎖定的版本）；還沒裝依賴就從主 worktree 複製 `.husky/_/husky.sh`。不要裸跑 `npx husky install`：worktree 沒有 node_modules 時 npx 會抓到別的 husky 版本（例如 v9），把所有 worktree 共用的 `core.hooksPath` 改掉，pre-commit 從此靜默不跑。commit 前確認 `git config core.hooksPath` 沒被改動，且 hook 輸出看得到 lint 與 type-check
 5. 逐項修正；既有正確輸入的行為不變；舊資料呈現會改變時停下回報
 6. 測試：每項修正前紅、修正後綠，加 null／缺欄位／有效輸入回歸案例
 7. 本機跑相關測試、type-check、lint，全綠

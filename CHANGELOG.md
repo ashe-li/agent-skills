@@ -7,10 +7,14 @@
 ### Added
 - **`scripts/hooks/idle-loop-guard.py`：自動續推只在空轉時用 `"continue": false` 停下**。一個 `/goal` 停在 Requires-Approval 的 S0.6，評估者判定「使用者核准後仍可達成」而續推，同一個唯讀 `plan_runner next` 重跑 4,740 輪、約 10.5 小時，吃掉大量週用量。PostToolUse（Bash）看到 plan 只剩核准關卡，或同一指令連 3 次相同輸出就停；Stop 在自動續推中連 3 輪沒改檔、最後指令輸出沒變就停。Edit／Write 會歸零，錯誤一律 fail-open。安裝見 `docs/hooks-setup.md` 第五節。測試：`scripts/tests/test_idle_loop_guard.py`。
 - **`claim_schema.py run` / `render` 子指令，`lint` 允許附錄段落**：完整模式的 ledger 原本靠 agent 自寫組裝 script，每次排版都重跑全部證據指令，又被 lint 因附錄標題（`BAD-HEADING`）與附錄 bash block 被算進最後一條宣稱（`MULTI-BLOCK`）退回。現在 `run <claims.json>` 只對沒有輸出快取的條目執行（`--only`／`--all` 強制重跑，失敗或 timeout 記在該條、不中斷其他條，原子寫回），`render` 只讀 JSON 產出通過 lint 的 ledger（總表、每條小節、附錄；輸出缺漏拒絕、過長截斷、內含 fence 或直線字元會自動處理）；非數字開頭的二級標題視為附錄邊界，底下內容不屬於任何宣稱。數字開頭但格式錯的標題仍報 `BAD-HEADING`。測試：`scripts/tests/test_claim_ledger.py`。
+- **`blast-radius`（移植自 cursor/plugins pstack，a19705b，已改寫成繁體中文並對應本機流程）**：改共用元件或 shared API 之前，找出「安全所依賴的那一個事實」並實跑證明，證據分 5 級。位置在 verify-change 之前，產出可交給 evidence-gate。模型可自動觸發；開 PR 時由本機 PostToolUse hook 用 AskUserQuestion 詢問是否執行。試用 13 天（12/06–12/19）hook 詢問約 34 次、執行 12 次，其中 5 次改變了 PR 範圍或合併前步驟。
 
 ### Changed
 - **idle-loop-guard 不再因「讀原始碼」誤判，空轉改由 plan_runner 的進度計數判定**：hook 的文字比對原本對任何 Bash 輸出生效，grep／sed 讀 `plan_runner.py` 時，輸出裡的「需核准」與「no ready」字串就會觸發停止（實際發生過一次）。現在文字比對只對真的執行 `plan_runner.py next` 的指令生效；主要依據改為 plan_runner 寫進 state 的 `idle_streak`（同一進度指紋連續 `next` 幾次就 +1，有進度重置），沒進度時只更新計數、不改寫 `updated_at`，輸出印 `Idle streak: N`，hook 讀到 N ≥ 3 就以 `"continue": false` 停下。原本的文字判斷保留為備援。測試：`scripts/tests/test_plan_runner_idle_streak.py`、`scripts/tests/test_idle_loop_guard.py`。
 - **`/release-pr` 完整模式的 ledger 證據指令只跑一次**：web-app 一支 222 檔的 release PR 跑完整模式，ledger agent 跑了約 19 分鐘，其中查核指令只用約 1 分鐘；約 7 分鐘耗在組裝 script 每修一次 lint 格式就把 26 條證據指令全部重跑（約 8 輪）。現在 ledger 改用 `claim_schema.py run`／`render`（見上方 Added）：證據輸出先寫進快取，排版只讀快取，禁止自寫組裝 script，只有改寫過的條目才重跑；並註明模式要在派工前決定，派出去後傳訊息降級救不回已做的步驟。大型批次仍跑完整模式，不跳過任何檢查。
+- **`/update` 併入 pstack reflect 的提取篩選**：知識提取多兩道篩選，只收「六個月後仍成立」且「對得到本 session 實際用過的 skill 或流程」的 learning。結果分收、不收、待議三欄，核准前不寫檔。
+- **README**：指令清單、Skills 總覽與各 skill 章節補上 `/blast-radius`，決策樹加一行 `/blast-radius`。
+- **同批移植、合併前移除的做法**：未使用的先移除，避免日後盤點越來越難。`/encode-lessons`、`/no-prose` 試用期 0 次使用、回測 5 週也找不到可靠的提示時機；`/plan-run`、`/dispatch-loop` 的 `decisions.tsv` 決策日誌在 6 次執行中 0 份符合格式；`/handoff recall` 模式 0 次；`/verify-change` maintain 模式 0 次。
 - **`/plan-archive` 遇到非標準 plan 不再停下來問**：Step 2 原本只認 S-code 與 `## Phase`／`### Step` 標頭式，兩種都抓不到就要問使用者。實際歸檔兩份手寫計畫時都落空：一份是 `## 執行步驟` 底下的編號清單，另一份連步驟都沒有，只有目標清單與執行紀錄，兩次都是主對話自行改用計畫內的清單核對。現在兩種都抓不到時，依序改用步驟段的頂層編號／勾選清單、目標或交付物清單當核對清單，並在驗證表上一行註明來源；只有全文沒有任何可核對項目時才問。曾考慮只加第三種「編號步驟」格式，但接不住第二份那種沒有步驟的計畫，所以改成依內容退回。
 
 ## [v3.9.0] - 2026-12-06

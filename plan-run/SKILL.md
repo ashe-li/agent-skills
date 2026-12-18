@@ -87,10 +87,10 @@ python3 ~/Documents/agent-skills/scripts/plan_runner.py preflight "$ARGUMENTS"
 一道指令，接著就會自己跑下去：
 
 ```text
-/goal <plan 路徑> 的所有 step 都已 completed 或 skipped——判準是 plan_runner.py 的
-輸出出現 Progress: N/N；或同一個 step 連續 2 輪沒有前進。尚未達成時，下一輪第一個
-動作必須是跑 python3 ~/Documents/agent-skills/scripts/plan_runner.py next <plan 路徑>，
-照它印出的三行做完並回報 complete，不要問使用者是否繼續。
+/goal <plan 路徑> 的所有 step 都已 completed 或 skipped——判準是 plan_runner.py next
+--format json 的輸出 summary.all_done 為 true；或同一個 step 連續 2 輪沒有前進。尚未達成時，
+下一輪第一個動作必須是跑 python3 ~/Documents/agent-skills/scripts/plan_runner.py next <plan 路徑> --format json，
+照 ready_steps_new 裡的每一項做完並回報 complete，不要問使用者是否繼續。
 
 現在開始推進，每輪盡量多推幾步。
 ```
@@ -98,7 +98,7 @@ python3 ~/Documents/agent-skills/scripts/plan_runner.py preflight "$ARGUMENTS"
 三處都是刻意的，改寫時不要弄丟：
 
 - **「下一輪先跑 `next`」寫在 goal 條件裡，不是只寫在後面那段 prompt。** `/goal` 的評估者每輪都會把 feedback 注入回來，條件裡的句子等於每輪重述一次；而 `next` 讀的是**磁碟上的 state file**，不依賴 transcript——這正好補掉 `/goal` 沒有狀態記憶、compaction 後看不到已完成部分的弱點
-- **終止條件用 `Progress: N/N`。** 評估者**不跑指令、不讀檔**，只讀 Claude 已經 surface 到對話裡的東西；而 `plan_runner.py` 每次 transition 的 output 都會帶出這一行（`complete` 的首行是 `# completed: <step>`，緊接的 state view 區塊首行即 `Progress: N/M`），不必額外補跑 `index` 之類的指令去餵它（那只會稀釋訊噪比）
+- **終止條件用 `Progress: N/N`。** 評估者**不跑指令、不讀檔**，只讀 Claude 已經 surface 到對話裡的東西；而 `plan_runner.py` 每次 transition 的 output 都會帶出這一行（`complete` 的首行是 `# completed: <step>`，緊接的 state view 區塊首行即 `Progress: N/M`），不必額外補跑 `index` 之類的指令去餵它（那只會稀釋訊噪比）。模板的 `next` 改用 `--format json` 後，判準欄位是 `summary.progress`（`N/M`）與 `summary.all_done`；文字 `Progress` 行只出現在 md 輸出
 - **「連續 2 輪沒有前進」是逃生口。** 評估者沒有外部計時器，要 bound 就得把子句寫進條件本身
 
 跑完或中途停下後，`/clear`、compaction、開新 session 都會讓 `/goal` 消失——**state file 還在**，重下一次同樣的 `/goal` 就接上，不是資料遺失。受不了每次重打就改模式 B。
@@ -161,21 +161,6 @@ hook 的每一種 block reason（next_step、report_result、settle_background�
 `log-out-of-scope` 把條目寫進 state 的 `out_of_scope_log`（`at`、`text`、`source`、當時 in_progress 的 `step`）。文字會剝掉控制字元並摺成單行，上限 500 字、source 200 字，超過就拒絕（rc=1），不截斷；整份 plan 最多記 50 筆，滿了也是 rc=1，這時該停下來問人。輸出只回報筆數，不會把指令原文印回對話；checkpoint 的 open questions 也只帶筆數、最後一筆的時間與 step，提醒人去看 state，不帶原文，避免換 session 時把被拒絕的指令再注入一次。
 
 **這兩條都只作用在 prompt 層和記錄層**：runner 不攔截任何工具呼叫，模型不照規則做，runner 也擋不住。要真的限制檔案存取，得靠 harness 的權限設定或 PreToolUse hook，本 skill 沒有做。
-
-## 決策日誌（無人值守或跨 session 時）
-
-plan 在無人值守下跑、或預期跨 session 續推時，在 `.verification/YYYY-MM-DD/<plan-slug>/decisions.tsv` 追加決策日誌，讓使用者回來後能從頭到尾審得完。state 的 `--summary` 記的是「step 做了什麼」，這份記的是「中途為何這樣選」。
-
-- 欄位（TSV，單行 cell，第一列為 header）：`ts	phase	decision	why	evidence	result`
-- **append-only**：寫錯用新列 supersede，不改、不刪舊列。
-- **evidence 是指標不是散文**：指令、`file:line`、commit SHA、PR 或 URL、`.verification/` 內的產物路徑。寫不出指標就代表還沒驗過，`result` 填 `open`。
-- 只記分岔點與檢查點：選了哪條路、step 完成與其驗證結果、pivot 或 revert 與觸發原因、被擋住的事、退回派工。瑣碎動作不記。
-- 同一份日誌換 session 或換 agent 續推時，第一列 phase 填 `start`，evidence 寫本次 session 識別；`start` 不用於其他情況。
-- 預設不進 git；只有審查者需要這份軌跡才能信任結果時才 commit。
-
-派工迴圈下由主模型寫（見 [`dispatch-loop`](../dispatch-loop/SKILL.md) 迴圈步驟第 6 步）。
-
-（做法移植自 cursor/plugins pstack/show-me-your-work，a19705b）
 
 ## Step 4: 完成驗證
 

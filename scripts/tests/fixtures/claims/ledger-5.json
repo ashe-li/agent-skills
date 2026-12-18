@@ -1,0 +1,56 @@
+{
+  "claims": [
+    {
+      "n": 1,
+      "pr": "1001",
+      "category": "Features",
+      "claim": "新增 hello 輸出",
+      "command": "echo hello",
+      "verdict": "PASS",
+      "output": ""
+    },
+    {
+      "n": 2,
+      "pr": "1002",
+      "category": "Bug Fixes",
+      "claim": "輸出含 fence 的指令",
+      "command": "printf 'a\\n```\\nb\\n'",
+      "verdict": "PASS",
+      "output": ""
+    },
+    {
+      "n": 3,
+      "pr": "1003",
+      "category": "Improvements",
+      "claim": "本機測試全綠",
+      "command": null,
+      "verdict": "UNVERIFIABLE",
+      "output": ""
+    },
+    {
+      "n": 4,
+      "pr": "1004",
+      "category": "Features",
+      "claim": "a|b 管線字元在說法與指令裡",
+      "command": "printf 'x|y\\n' | grep -c 'x|y'",
+      "verdict": "PASS",
+      "output": ""
+    },
+    {
+      "n": 5,
+      "pr": "1005",
+      "category": "Bug Fixes",
+      "claim": "此條指令失敗（非零 exit）",
+      "command": "echo boom >&2; exit 3",
+      "verdict": "FAIL",
+      "output": ""
+    }
+  ],
+  "appendix": [
+    {
+      "title": "檔案聯集對帳",
+      "body": "| 檔案 | PR |\n|---|---|\n| a.ts | 1001 |\n\n```bash\necho appendix-block\n```"
+    },
+    "純文字附錄"
+  ]
+}

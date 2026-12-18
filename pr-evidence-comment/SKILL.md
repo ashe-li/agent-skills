@@ -215,6 +215,20 @@ agent-browser upload "#fc-new_comment_field" <檔案1> <檔案2> ...
    })()
    ```
 
+   **paste 沒反應時改用拖放**：Chrome 159 的背景分頁實測，合成 paste、攔截 `HTMLInputElement.prototype.click`、`Page.setInterceptFileChooserDialog` 三種做法都沒有效果，也不會報錯；Playwright `connectOverCDP` 一連上就失敗（`Browser.setDownloadBehavior ... not supported`）。這時跳過步驟 1 到 3，改用原生 CDP 拖放，檔案路徑直接放進事件裡：
+
+   ```js
+   // 分頁載入後先等約 3 秒讓 React hydration 完成，否則三個事件都回 ok，textarea 卻一直是空的
+   await send("Emulation.setFocusEmulationEnabled", {enabled: true});
+   // 用 Runtime.evaluate 取得留言框中心座標：scrollIntoView({block: "center"}) 後讀 getBoundingClientRect()
+   const data = {items: [], files: [/* 絕對路徑 */], dragOperationsMask: 1};
+   for (const type of ["dragEnter", "dragOver", "drop"]) {
+     await send("Input.dispatchDragEvent", {type, x, y, data});
+   }
+   ```
+
+   之後一樣從步驟 4 繼續。Node 22 內建 `WebSocket`，可以直接寫 CDP client，不需要裝額外套件（2026-12-19 實測）。
+
 4. 等上傳完（條件見下）。這一版寫進 textarea 的是 `<img width=".." height=".." alt="<檔名去副檔名>" src="https://github.com/user-attachments/assets/...">`，不是 `![]()`。
 5. **文字在上傳完之後才放**：讀出 textarea 裡 alt 對 src 的對照，自己組好最終內文（Step 3 的文字加圖片；圖多時用 `<table>` 加 `<img width="190">` 排成一列四張，comment 才不會被長圖拉得很長），再寫回去。React 受控元件直接設 `ta.value` 不會生效，要用原生 setter 再觸發 `input`：
 

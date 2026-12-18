@@ -46,7 +46,7 @@ git -C <repo> rev-parse --verify "origin/<上線分支>"
 1. 讀 repo 的 CLAUDE.md／AGENTS.md 並照做
 2. 把交辦內容拆成編號任務清單，每項寫出「完成的樣子」與「在 preview 怎麼看得出來」；內容含糊或任務彼此無關到不該放同一支 PR，就停下回報，不自行解讀
 3. 修之前先找證據：stack、觸發實例或重現步驟、出錯的程式位置；對外只允許公開 GET 與唯讀觀測查詢
-4. 從 origin/<上線分支> 開新 worktree 與分支，不在主 worktree 切分支；repo 用 husky 時新 worktree 先跑 `npx husky install`
+4. 從 origin/<上線分支> 開新 worktree 與分支，不在主 worktree 切分支；repo 用 husky 時，新 worktree 裝好依賴後跑 `pnpm exec husky install`（或對應 package manager 的 exec，用 repo 鎖定的版本）；還沒裝依賴就從主 worktree 複製 `.husky/_/husky.sh`。不要裸跑 `npx husky install`：worktree 沒有 node_modules 時 npx 會抓到別的 husky 版本（例如 v9），把所有 worktree 共用的 `core.hooksPath` 改掉，pre-commit 從此靜默不跑。commit 前確認 `git config core.hooksPath` 沒被改動，且 hook 輸出看得到 lint 與 type-check
 5. 逐項修正；既有正確輸入的行為不變；舊資料呈現會改變時停下回報
 6. 測試：每項修正前紅、修正後綠，加 null／缺欄位／有效輸入回歸案例
 7. 本機跑相關測試、type-check、lint，全綠
@@ -73,7 +73,20 @@ PR URL／分支／head、任務清單（每項：根因、修法、preview 上�
 - 實作 subagent 回報的任務清單與每項「在 preview 怎麼看得出來」
 - PR URL、preview URL、head commit
 
-不要給實作的推理過程，避免驗收員被帶著走。驗收員要做：
+不要給實作的推理過程，避免驗收員被帶著走。
+
+**派工前先拆出需要登入的項目**：逐項確認在未登入狀態下看不看得到。只在特定帳號狀態才出現的 UI 也算，例如「每人只顯示一次」的提示。需要登入的項目不要交給唯讀驗收員，它不讀憑證，最後只會回報 UNVERIFIABLE。派工當下就安排好：
+
+- 先查知識庫（根目錄依 `docs/knowledge-source-contract.md` 解析）的規則與 learned，關鍵字用「<repo> preview 登入 驗收 測試帳號」。找到測試帳號與登入步驟就直接用，**不問使用者**。
+- 另派一個一般權限 agent（不能是實作者）登入取證。prompt 要寫明：
+  - 帳密不可以印出，也不可以出現在截圖裡
+  - 先掛寫入攔截再登入
+  - 帳號狀態不對時，只在瀏覽器端攔截回應來模擬，不打後端去改
+  - 元件關閉時送出的寫入請求也要攔下
+- 唯讀驗收員只比對它的產出，再做判定。
+- KB 和 repo 都找不到測試帳號時，在派工前就問使用者，不要等驗收跑完才問。
+
+驗收員要做：
 
 ```bash
 gh pr view <PR> --json headRefOid,labels

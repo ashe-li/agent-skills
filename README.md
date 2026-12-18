@@ -87,7 +87,6 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 /plan-archive              # 歸檔已完成的 plan
 /evidence-check <技術決策>     # 四維度獨立證據查驗（single-shot）
 /handoff                   # 產出跨 context 接手 prompt（適用 compact 前/換機器/開新 session）
-/handoff recall <主題>     # 反向從 session 紀錄、git、gh、plans 重建現況 capsule
 /blast-radius              # 改共用元件前，找出安全所依賴的那一個事實並實跑證明
 /plan-run <plan.md>        # 依 plan DAG 推進實作（Stop hook 每輪注入下一步）
 /dispatch-loop             # 逐 step 派工 + 抽查驗收 + token 預算的委派迴圈
@@ -114,7 +113,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/pr-evidence-comment`](#pr-evidence-comment--headed-驗收--截圖--pr-comment-附圖) | headed 驗收 → 截圖 → 主對話目檢 → 逐項 PASS/FAIL + 附圖發 PR comment；由 `/pr` Step 5.5 串接 |
 | [`/verify-change`](#verify-change--依-profile-驗證變更) | 依使用者知識庫的 repo profile 判定快檢、驗收項目與 receipt；沒有 profile 或腳本時降級為手動流程 |
 | [`/evidence-check`](#evidence-check--獨立證據查驗) | 四維度並行調查(學術/業界/實踐/社群)，偵測跨來源衝突 |
-| [`/handoff`](#handoff--跨-context-接手-prompt) | 萃取對話脈絡，產出可貼到新 context/compact 後的自包含 prompt；`recall` 模式反向從紀錄重建現況 |
+| [`/handoff`](#handoff--跨-context-接手-prompt) | 萃取對話脈絡，產出可貼到新 context/compact 後的自包含 prompt |
 | [`/blast-radius`](#blast-radius--改動會在別處弄壞什麼) | 改共用元件或 shared API 前，找出安全所依賴的那一個事實並實跑證明（證據 5 級） |
 | [`/rca`](#rca--四路平行-rca--對抗式彙整) | 告警（Sentry／Grafana／CI）→ 四路唯讀平行調查 → 用新證據裁決矛盾 → 根因＋falsifier＋修復 PR 草稿 |
 | [`/alert-triage`](#alert-triage--firing-alert-live-data-rca--分類) | firing Grafana/Loki alert → live-data RCA → 分類 benign vs real；real 才開 guardrail PR，report 沉澱到 KB |
@@ -324,21 +323,12 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 - **HITL 三選項輸出**：直接顯示 / 寫入 `.claude/handoff/<timestamp>.md` / 兩者皆要
 - **完整率閘門**：< 70% 阻止輸出，要求補充對話資訊後重跑
 - **與既有方案差異**：純文字 prompt（vs ECC `save-session` 的 JSON），跨環境/跨機器/跨 LLM 通用，不需特定 runtime 載入
-- **recall 模式**（`/handoff recall <主題>`）：與正向流程相反，開工或接回前從紀錄重建現況，不走七區塊與完整率，只輸出 capsule（見下）
 
 **觸發語句範例：**
 - 「給我新 context 完整需要的 prompt」
 - 「我要準備 compact 了，給我 compact 之後可以用的 prompt」
 - 「幫我整理 handoff」
 - 「我要換機器繼續，給我接手用的 prompt」
-
-**Recall 模式：** `/handoff recall <主題>`（觸發語：「我上次做到哪」「recall」「接回 X 的工作」「catch me up」）
-
-- 鎖範圍再搜：時間窗（預設近 7 天）、主題、repo 先講出來，不擅自把「全部」縮成「最近 N 筆」
-- 資料來源：知識來源的 `raw/sessions/`（未設定就略過）、`git log`（含 `--all`）、`git branch -a`、相關 worktree、`gh pr list`／`gh pr view`、知識來源的 `plans/active/`
-- 紀錄裡出現的每個 PR、branch、ticket 都用 `git`／`gh` 查現況；衝突時以活狀態為準，只靠 session 紀錄推論的結論標 provisional
-- 輸出 capsule：Capsule（至多 5 條）、Threads（每條帶一個狀態 tag，如 `[merged #N]`、`[open PR #N]`、`[blocked: 原因]`）、Problems（至多 5 條）、Next move（單一具體下一步）
-- 範例：`/handoff recall resize-image`
 
 </details>
 

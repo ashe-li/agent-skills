@@ -114,8 +114,9 @@ class LintNewFormat(unittest.TestCase):
     def test_non_unverifiable_without_block_is_error(self) -> None:
         self.assertIn("NO-BLOCK", codes(section(1, cmd=None)))
 
-    def test_second_level_heading_without_number_is_error(self) -> None:
-        self.assertIn("BAD-HEADING", codes(section(1) + "\n## 總結\n"))
+    def test_malformed_numbered_heading_is_error(self) -> None:
+        self.assertIn("BAD-HEADING", codes(section(1) + "\n## 3 foo\n"))
+        self.assertIn("BAD-HEADING", codes(section(1) + "\n## 3、foo\n"))
 
     def test_heading_inside_fenced_block_is_not_a_heading(self) -> None:
         text = section(1, cmd="cat <<'X'\n## 1. 假標題\nX")

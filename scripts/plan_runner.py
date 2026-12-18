@@ -617,14 +617,20 @@ def load_state(plan_path: Path) -> dict[str, Any] | None:
     return json.loads(sp.read_text(encoding="utf-8"))
 
 
-def save_state(plan_path: Path, state: dict[str, Any]) -> None:
+def save_state(
+    plan_path: Path, state: dict[str, Any], *, touch_updated_at: bool = True,
+) -> None:
     """Persist state atomically: tmp file in the same dir, then os.replace.
 
     The previous write_text() left a window in which a concurrent reader --
     the Stop hook of another session runs on every turn -- could read a
     truncated JSON body and route the plan to the "invalid" branch.
+
+    touch_updated_at=False keeps the stored updated_at (an idle `next` that
+    only advanced the idle counter); a missing updated_at is still stamped.
     """
-    state["updated_at"] = now_iso()
+    if touch_updated_at or "updated_at" not in state:
+        state["updated_at"] = now_iso()
     state_dir = state_dir_for(plan_path)
     state_dir.mkdir(parents=True, exist_ok=True)
     target = state_path_for(plan_path)
@@ -1066,6 +1072,8 @@ def _state_view_header_lines(data: dict[str, Any]) -> list[str]:
     counts_str = " | ".join(f"{k}:{v}" for k, v in s["by_status"].items() if v)
     if counts_str:
         lines.append(counts_str)
+    if data.get("idle_streak") is not None:
+        lines.append(f"Idle streak: {data['idle_streak']}")
     return lines
 
 
@@ -3625,6 +3633,41 @@ def _build_state_view(state: dict[str, Any], mode: str = "delta") -> dict[str, A
     }
 
 
+def _progress_fingerprint(state: dict[str, Any]) -> str:
+    """Hash of everything that moves when the plan moves forward.
+
+    Completed / failed counts, in-progress ids, the approval gate list and the
+    ready list. A `next` run that finds the same fingerprint as the one before
+    made no progress, whatever else the state file rewrote.
+    """
+    ready, awaiting = _split_ready_for_cli(state)
+    steps = state["steps"]
+    raw = json.dumps({
+        "completed": sum(1 for s in steps.values() if s.get("status") == COMPLETED),
+        "failed": sum(1 for s in steps.values() if s.get("status") == FAILED),
+        "in_progress": sorted(sid for sid, s in steps.items() if s.get("status") == IN_PROGRESS),
+        "awaiting": sorted(awaiting),
+        "ready": sorted(ready),
+    }, sort_keys=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _record_next_run(state: dict[str, Any]) -> bool:
+    """Advance state["idle_streak"] for one `next` run; True when it moved.
+
+    idle_streak counts the consecutive runs that saw the current fingerprint,
+    this one included: the first run after a change reads 1, the next
+    identical run 2, and so on. A run that sees a new fingerprint restarts it.
+    """
+    fingerprint = _progress_fingerprint(state)
+    if fingerprint == state.get("last_progress_fingerprint"):
+        state["idle_streak"] = int(state.get("idle_streak", 1)) + 1
+        return False
+    state["last_progress_fingerprint"] = fingerprint
+    state["idle_streak"] = 1
+    return True
+
+
 def cmd_next(args: argparse.Namespace) -> int:
     plan_path = Path(args.plan).resolve()
     state = _require_state(plan_path)
@@ -3634,7 +3677,10 @@ def cmd_next(args: argparse.Namespace) -> int:
         if checkpoint is None:
             return 1
     payload = _build_state_view(state, mode="full")
-    save_state(plan_path, state)  # persist previously_reported_ready update
+    progressed = _record_next_run(state)
+    payload["idle_streak"] = state["idle_streak"]
+    # An idle run rewrites only the counters; updated_at keeps the last real move.
+    save_state(plan_path, state, touch_updated_at=progressed)
     if checkpoint is None:
         emit_formatted(payload, args.format, format_next_md)
         return 0

@@ -47,9 +47,9 @@ allowed-tools: Bash, Read, Glob, Grep, Edit, Write, Agent, Skill, AskUserQuestio
 Agent(subagent_type="general-purpose", model="sonnet")
 ```
 
-依 `agents/doc-updater.md` 的定義執行（路徑解析與呼叫慣例見 `agents/README.md`；找不到定義檔則視為安裝不完整，沿用本 Step 1 的 inline 流程）：prompt 需明確要求依上述 fallback 邏輯掃描本次 session 的檔案變更、更新對應文件、輸出「變更 Manifest」（格式見上，與 `agents/doc-updater.md` 的 Manifest 格式一致）。
+依 `agents/doc-updater.md` 的定義執行（路徑解析與呼叫慣例見 `agents/README.md`；找不到定義檔則視為安裝不完整，沿用本 Step 1 的 inline 流程）：prompt 需明確要求依上述 fallback 邏輯掃描本次 session 的檔案變更、更新對應文件、輸出「變更 Manifest」（格式見上，與 `agents/doc-updater.md` 的 Manifest 格式一致）。若使用者指定文件只寫知識庫，prompt 必須附上這個指示，並明確禁止修改 repo 的 `docs/`、`README.md` 與 ADR，也不 commit 或 push。
 
-**主模型驗證（必做，不可省略）：** agent 回報完成後，主模型必須親眼 `git diff` 逐條比對其宣稱的每一項變更 —— 這類 agent 有編造修改記錄的前科，不能只憑其自述採信。
+**主模型驗證（必做，不可省略）：** agent 回報完成後，主模型必須親眼 `git diff` 逐條比對其宣稱的每一項變更 —— 這類 agent 有編造修改記錄的前科，不能只憑其自述採信。知識庫在 repo 之外時，repo 的 `git diff` 看不到那些檔案：對知識庫所在的 git repo 跑 `git diff`／`git status`；若知識庫不是 git repo，就讀回每個被改的檔案，與改前內容比對。
 
 Step 1 結束時把「變更 Manifest」交給 Step 2。
 

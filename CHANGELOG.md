@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### Changed
-- **把 12 則程序型規則的操作步驟併進對應 skill 與 agent 定義**：多步驟程序住在走那個流程時一定會讀到的地方，規則檔只留「為什麼」。`agents/headed-verifier.md` 新增「依環境加嚴」：會自動存檔且載有既有內容的頁面只讀、請求攔截不算防寫入；production 上線後驗收只做 UI 確認。`/design` 新增 Step 3.5（每條建議先查知識庫既有裁決）與 Step 4a 審查 brief 的寫入者交錯推演要求。`/plan-run` 新增 complete 前與關卡步驟前對照 step 原文。`/dispatch-loop` 新增「委派鏈會無聲停擺」。`/evidence-gate` 新增對外描述的名稱與措辭核對。`/verify-change` Step 4 新增需要登入的項目的派工安排（`/pr-evidence-comment` 指向它）。`/update` Step 1 新增文件落點先看使用者指示。沒有新增 skill、沒有改腳本行為、沒有加 hook。
+- **把 12 則程序型規則的操作步驟併進對應 skill 與 agent 定義**：多步驟程序住在走那個流程時一定會讀到的地方，規則檔只留「為什麼」。`agents/headed-verifier.md` 新增「依環境加嚴」：會自動存檔且載有既有內容的頁面只讀、請求攔截不算防寫入；production 上線後驗收只做 UI 確認。`/design` 新增 Step 3.5（每條建議先查知識庫既有裁決）與 Step 4a 審查 brief 的寫入者交錯推演要求。`/plan-run` 新增 complete 前與關卡步驟前對照 step 原文。`/dispatch-loop` 新增「委派鏈會無聲停擺」。`/evidence-gate` 新增對外描述的名稱與措辭核對。`/verify-change` Step 4 新增需要登入的項目的派工安排（`/pr-evidence-comment` 指向它）。`/update` Step 1 新增文件落點先看使用者指示。沒有新增 skill、沒有改腳本行為、沒有加 hook。CodeRabbit 第一輪 review 的補強：fallback 驗收員限制區塊與登入組派工補上環境限制、登入請求的放行範圍寫明、`/plan-run` 對照原文改成讀完整 Action 並註明 `reset`、`/update` 補知識庫端驗證與落點傳遞、`/design` 在無知識庫時仍查 repo 決策且發版流程單一寫入者也觸發審查 brief、`/evidence-gate` 開頁確認加唯讀條件。
 
 ## [v3.10.0] - 2026-12-19
 

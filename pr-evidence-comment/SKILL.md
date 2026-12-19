@@ -46,6 +46,8 @@ C1, C2, C3 …   登入態（changed / core flows）
 C8b            同一項的補充視角（scrolled / 展開後）
 ```
 
+C 開頭（登入態）的項目在派工當下就要排好帳號與取數路徑，不要等驗收員回報 UNVERIFIABLE 才問使用者；做法見 `/verify-change` Step 4「需要登入的項目」。
+
 每個編號對應**一個具體斷言**，不是「看一下頁面」。例：
 
 > `C6-statistics-week-toggle` — 日/週/月 toggle 點「週」後 active 狀態切換、百分比同步更新，且**無頁面重整**

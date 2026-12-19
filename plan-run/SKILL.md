@@ -120,6 +120,25 @@ python3 ~/Documents/agent-skills/scripts/plan_runner.py preflight "$ARGUMENTS"
 
 `complete / fail / skip` 的 output 依現況附帶 `## Newly unlocked (N)`（新解鎖的完整模板）、`## Still ready (M): <ids>`（只列 ID，模板已給過）、`## In progress`、`## Blocked`（含原因），有 task_id 時多一段 `## Required sync`。這些是補充，**推進本身不靠你讀完它們**——漏讀了 hook 下一輪還會再講一次。
 
+### 對照 step 原文：complete 之前與關卡步驟之前
+
+兩個時點都要回到計畫檔讀該步驟的 Action 原文，不憑摘要、記憶或對話裡的口頭說法。理由：`complete` 之後狀態回退不了（`--force` 禁用），漏掉的子項只能事後另留紀錄更正；compaction 的摘要通常保留「要做哪幾件事」，卻丟掉「做之前要先附什麼、要逐項告知什麼」。
+
+**`complete` 之前：**
+
+- 跑 `grep -n "\*\*<step>\*\*" -A4 <plan>`，把 Action 裡 (1)、(2) 這類編號子項列成清單，每一條對上一個證據路徑。少一條就不 `complete`，改回報缺口。
+- 使用者或摘要裡的「完成定義」只是優先順序與範圍提示，不等於該步驟的全部範圍。
+- `--summary` 寫明各子項的證據在哪，不只寫成果。
+- 下游步驟的「前置：確認上游已完成」要檢查上游的產物存在，不只看 state 是不是 `completed`。
+
+**向使用者提問或請求授權的關卡步驟，發問之前：**
+
+- 讀 Action 全文，把裡面的動詞逐項列出（先查什麼、附什麼資料、要列名告知哪些事項、之後記到哪裡），發問前逐項對過。這些通常是「讓使用者在知情下回答」的前提。
+- 步驟還沒併入計畫檔時，讀來源定稿的步驟節。
+- 發現已經漏了：在同一輪回報講明漏了什麼、補上資料、說明使用者可以據此修改回答，並在 `complete --summary` 寫明偏離。
+- 題目長度放不下時，漏掉的不是可省略的內容；分兩輪問，或把必須列名的項目寫在題目前的文字並在題目裡點到。
+- compaction 之後的第一次對外寫入（文件、PR 留言、討論串）同理：每個數字、環境對應、實測方式，寫入前逐項對回證據檔或指令輸出，找不到出處的不寫。
+
 ## Step 3: 失敗處理（HITL gate）
 
 `fail` 之後 hook **不會 block**，turn 正常結束交還給人。downstream 自動轉 `blocked`。用 `AskUserQuestion` 問：

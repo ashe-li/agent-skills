@@ -37,6 +37,8 @@ allowed-tools: Bash, Read, Glob, Grep, Edit, Write, Agent, Skill, AskUserQuestio
 3. 若仍無任何變更，AskUserQuestion 詢問：指定檔案 / 全面掃描 / 只做知識提取（跳到 Step 3）/ 結束
 4. 根據變更更新 `docs/`、`docs/CODEMAPS/`、`README.md` 及其他受影響文件
 
+**文件落點先看使用者的指示。** 使用者的全域或專案指示若指定「文件沉澱只寫進知識庫、不改 repo 的 docs」，這一步改成更新知識庫對應檔（決策、learned、報告、各自的索引），repo 的 `docs/`、`README.md`、ADR 與文件狀態表一律不動，也不為此 commit 或 push；repo 文件只有在使用者明確要求，或本次 PR 本身就是文件變更時才動。這種情況下的盤點重點是過時的狀態欄位（frontmatter 狀態、索引摘要、已歸檔 plan 的後續段落），逐條用 grep 驗證。理由：預設提議補 repo 文件並推送，會與使用者已表達的偏好相反，使用者得事後出面更正。沒有這類指示時照上面第 4 點。
+
 **HITL（必做）：** 更新前先列出「計畫更新的檔案清單」，AskUserQuestion 確認：確認繼續 / 調整清單 / 跳過。
 
 **文件庫/知識庫歧義：** 上下文提到「文件庫」或「知識庫」時，先確認指的是 `docs/`/`research/`（專案文件）、`~/.claude/projects/.../memory/`（Claude 記憶庫）還是 `~/.claude/skills/`（技能庫），不得自行假設。
@@ -45,9 +47,9 @@ allowed-tools: Bash, Read, Glob, Grep, Edit, Write, Agent, Skill, AskUserQuestio
 Agent(subagent_type="general-purpose", model="sonnet")
 ```
 
-依 `agents/doc-updater.md` 的定義執行（路徑解析與呼叫慣例見 `agents/README.md`；找不到定義檔則視為安裝不完整，沿用本 Step 1 的 inline 流程）：prompt 需明確要求依上述 fallback 邏輯掃描本次 session 的檔案變更、更新對應文件、輸出「變更 Manifest」（格式見上，與 `agents/doc-updater.md` 的 Manifest 格式一致）。
+依 `agents/doc-updater.md` 的定義執行（路徑解析與呼叫慣例見 `agents/README.md`；找不到定義檔則視為安裝不完整，沿用本 Step 1 的 inline 流程）：prompt 需明確要求依上述 fallback 邏輯掃描本次 session 的檔案變更、更新對應文件、輸出「變更 Manifest」（格式見上，與 `agents/doc-updater.md` 的 Manifest 格式一致）。若使用者指定文件只寫知識庫，prompt 必須附上這個指示，並明確禁止修改 repo 的 `docs/`、`README.md` 與 ADR，也不 commit 或 push。
 
-**主模型驗證（必做，不可省略）：** agent 回報完成後，主模型必須親眼 `git diff` 逐條比對其宣稱的每一項變更 —— 這類 agent 有編造修改記錄的前科，不能只憑其自述採信。
+**主模型驗證（必做，不可省略）：** agent 回報完成後，主模型必須親眼 `git diff` 逐條比對其宣稱的每一項變更 —— 這類 agent 有編造修改記錄的前科，不能只憑其自述採信。知識庫在 repo 之外時，repo 的 `git diff` 看不到那些檔案：對知識庫所在的 git repo 跑 `git diff`／`git status`；若知識庫不是 git repo，委派前先把計畫清單上每個檔案的現有內容存一份（不存在的檔案記下「不存在」），agent 回報後讀回每個被改的檔案，與這份基準比對。
 
 Step 1 結束時把「變更 Manifest」交給 Step 2。
 

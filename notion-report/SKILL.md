@@ -20,8 +20,8 @@ argument-hint: <Notion URL> [--to pm|design|ops|eng（可逗號分隔多選）] 
 **自動選路**：有連接器就走連接器；沒有時 `NOTION_TOKEN` 有值走 API，沒有走 browser。
 `--via connector|api|browser` 可強制指定。
 
-> **換路只能發生在寫入之前。** 一旦送出過寫入，不管看起來成功還是失敗，都先做 Step 5 讀回，
-> 確認內容沒進去才可以換另一條路重寫，否則很容易寫成兩份。
+> **換路只能發生在寫入之前。** 一旦送出過寫入，不管看起來成功還是失敗，都先做 Step 5 讀回。
+> 確認沒寫進去時，只能用同一條路重送一次；仍不成功或狀態不明就停下回報，不換路，否則很容易寫成兩份。
 
 > 公司型 workspace 常需管理員核准才能建 integration，所以 **browser 路徑不是次等品，
 > 而是沒有連接器時很多人的唯一可行路徑**。三條路的 Step 1～3（定對象、組稿、dry-run）完全共用，
@@ -107,7 +107,8 @@ export NOTION_TOKEN="$(tr -d '[:space:]' < ~/.config/notion/token 2>/dev/null)"
 工具可能是延遲載入，不在清單上時先用 ToolSearch 搜 `notion update page`，搜不到才算沒有連接器。
 
 1. `notion-fetch` 讀目標頁，`id` 帶從 URL 抽出的 **32 碼 pageId**，不要帶原始 URL
-   （`www.notion.com/...` 格式會被拒絕，2026-12-22 實測）。
+   （`www.notion.com/...` 格式會被拒絕，2026-12-22 實測）。query 有 `p` 參數（側邊預覽）時以 `p` 為 pageId；
+   只有 `v` 沒有 `p` 是資料庫檢視，不是可寫入的頁面，停下請使用者給頁面網址。
 2. 核對 `title` 是預期的頁面，並記下目前內容最後幾行，Step 5 要對照。
 
 | 症狀 | 處置 |
@@ -320,6 +321,8 @@ python3 "$API" render "$DRAFT"       # 僅 API 路徑：印出 block JSON 與數
 
 **附圖（選用，文字驗證過後才做）**
 
+只用於 `mode=append`。圖片會改動頁面內容，`mode=comment` 時不附圖；使用者想附就先問他要不要改用 append。
+
 1. 截圖先由主對話看過，再列給使用者確認要傳哪幾張：有沒有拍到該拍的畫面、有沒有不該外流的帳號資料。
    確認前不上傳。
 2. 每張圖呼叫 `notion-create-file-upload`（帶 `filename`，單檔上限 20 MiB）拿到上傳網址與 `upload_headers`。
@@ -424,7 +427,7 @@ playwright-cli -s=notion eval '() => new Promise(r => setTimeout(() => r("waited
 連接器路徑：工具說明寫著更新沒有警告就不必再讀，本 skill 仍以這一步為準。
 
 `mode=comment`：呼叫 `notion-get-comments`（不要用 `notion-fetch`，它只附留言預覽，會誤判成沒寫進去）。
-剛寫的那則**剛好出現一次**、內文完整，才算過。
+`shown-count` 小於 `total-count` 或有 `next-cursor` 時要讀完全部再數。剛寫的那則**剛好出現一次**、內文完整，才算過。
 
 `mode=append`（附圖後再做一次）：呼叫 `notion-fetch`，四項全中才算過：
 

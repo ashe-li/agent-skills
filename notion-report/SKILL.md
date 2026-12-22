@@ -1,33 +1,37 @@
 ---
 name: notion-report
-description: 把工作成果寫回 Notion 頁面 — 優先走官方 REST API（不開瀏覽器），無 API token 時自動退回 playwright-cli 沿用既有登入 session，依收件對象（PM／設計／營運／工程，未指定時以 AskUserQuestion 詢問、可多選）自動調整內容深度與用詞，寫入前一律 dry-run 過目、寫入後讀回驗證；browser 路徑可附本機截圖。觸發：「把這次結果記到 Notion」「同步進度給 PM」「更新這張票的狀態」「寫個交付摘要給設計」，或 /notion-report <Notion URL>。
-allowed-tools: Bash, Read, Write, Edit, Grep, Glob, AskUserQuestion
-argument-hint: <Notion URL> [--to pm|design|ops|eng（可逗號分隔多選）] [--mode append|comment] [--via api|browser] [--dry-run]
+description: 把工作成果寫回 Notion 頁面 — 優先走 Notion 連接器（MCP，免 token、不開瀏覽器），其次官方 REST API，都沒有時退回 playwright-cli 沿用既有登入 session，依收件對象（PM／設計／營運／工程，未指定時以 AskUserQuestion 詢問、可多選）自動調整內容深度與用詞，寫入前一律 dry-run 過目、寫入後讀回驗證；連接器與 browser 路徑可附本機截圖。觸發：「把這次結果記到 Notion」「同步進度給 PM」「更新這張票的狀態」「寫個交付摘要給設計」，或 /notion-report <Notion URL>。
+allowed-tools: Bash, Read, Write, Edit, Grep, Glob, AskUserQuestion, ToolSearch, mcp__claude_ai_Notion__notion-fetch, mcp__claude_ai_Notion__notion-get-comments
+argument-hint: <Notion URL> [--to pm|design|ops|eng（可逗號分隔多選）] [--mode append|comment] [--via connector|api|browser] [--dry-run]
 ---
 
 # /notion-report — 把成果寫回 Notion
 
 `/notion-plan` 的反向：那個是**從** Notion 讀需求進來，這個是**往** Notion 寫結果出去。
 
-## 兩條寫入路徑
+## 三條寫入路徑
 
 | 路徑 | 何時用 | 代價 | 前提 |
 |---|---|---|---|
-| **API**（優先） | 有 Notion integration token | 不開瀏覽器、不注入 snapshot、幾乎不吃 context | 需自建 internal integration，**且該頁面要加進 Connections** |
-| **browser**（退路） | 無 token、或無權建 integration | 要開瀏覽器，較慢且吃一些 context | 沿用 `/notion-plan` 建立的 `~/.playwright-cli/notion-profile` 登入 session |
+| **連接器**（優先） | 環境裡有 Notion MCP 連接器 | 不開瀏覽器、免 token；append、留言、附圖、表格都支援 | 連線帳號對該頁有編輯（或留言）權限 |
+| **API** | 沒有連接器，但有 Notion integration token | 不開瀏覽器、不注入 snapshot、幾乎不吃 context | 需自建 internal integration，**且該頁面要加進 Connections** |
+| **browser**（退路） | 沒有連接器，也沒有 token | 要開瀏覽器，較慢且吃一些 context | 沿用 `/notion-plan` 建立的 `~/.playwright-cli/notion-profile` 登入 session |
 
-**自動選路**：`NOTION_TOKEN` 有值就走 API，沒有就走 browser。
-`--via api|browser` 可強制指定。
+**自動選路**：有連接器就走連接器；沒有時 `NOTION_TOKEN` 有值走 API，沒有走 browser。
+`--via connector|api|browser` 可強制指定。
+
+> **換路只能發生在寫入之前。** 一旦送出過寫入，不管看起來成功還是失敗，都先做 Step 5 讀回，
+> 確認內容沒進去才可以換另一條路重寫，否則很容易寫成兩份。
 
 > 公司型 workspace 常需管理員核准才能建 integration，所以 **browser 路徑不是次等品，
-> 而是很多人的唯一可行路徑**。兩條路的 Step 1～3（定對象、組稿、dry-run）完全共用，
+> 而是沒有連接器時很多人的唯一可行路徑**。三條路的 Step 1～3（定對象、組稿、dry-run）完全共用，
 > 只有 Step 4 的寫入動作不同。
 
-> `/notion-plan` 之所以一定要開瀏覽器，是因為它要**讀** Notion 的 client-side rendered
-> 畫面（WebFetch 只拿得到空殼）。本 skill 的 API 路徑之所以能免開瀏覽器，
-> 是因為**寫入不需要看畫面**——「Notion 要用瀏覽器」這個結論只對讀成立。
-
 ## 設定
+
+### 走連接器：沿用既有連線，不需設定
+
+在 Claude 的連接器設定裡連上 Notion 即可。寫入會以**連線的那個人本人**的名義留在編輯歷史與留言上。
 
 ### 走 API：需一次性建立 integration（可選）
 
@@ -45,8 +49,8 @@ Notion API 需要 internal integration token，**必須由使用者本人建立*
 > Enterprise 方案另可由 owner 限制成員能安裝哪些 connection，或設成
 > 「Connection owners only」讓成員完全不能自行掛頁面。
 >
-> **結論：多數人沒有這個權限，browser 路徑才是常態路徑。** 不確定自己是不是
-> workspace owner 時，不要花時間試——直接走 browser。
+> **結論：多數人沒有這個權限。** 沒有連接器、又不確定自己是不是 workspace owner 時，
+> 不要花時間試——直接走 browser。
 
 1. 到 <https://www.notion.so/my-integrations> → New integration → 選 workspace → 建立
 2. 複製 Internal Integration Secret（`ntn_` 開頭）
@@ -93,7 +97,25 @@ BROWSER=~/.claude/skills/notion-report/scripts/notion_browser.py
 export NOTION_TOKEN="$(tr -d '[:space:]' < ~/.config/notion/token 2>/dev/null)"
 ```
 
-`NOTION_TOKEN` 非空 → 走 API；空 → 走 browser。使用者用 `--via` 指定則以他為準。
+先看有沒有連接器（下一段）；沒有時 `NOTION_TOKEN` 非空 → 走 API，空 → 走 browser。
+使用者用 `--via` 指定則以他為準：指定的路徑不能用時，停下說明原因並問他要不要換路，不自動改走。
+以下各表的「改走」都只適用於自動選路。
+
+### 連接器路徑前置檢查
+
+工具名稱的前綴依安裝方式而異（claude.ai 連接器是 `mcp__claude_ai_Notion__`），以下只寫後半段。
+工具可能是延遲載入，不在清單上時先用 ToolSearch 搜 `notion update page`，搜不到才算沒有連接器。
+
+1. `notion-fetch` 讀目標頁，`id` 帶從 URL 抽出的 **32 碼 pageId**，不要帶原始 URL
+   （`www.notion.com/...` 格式會被拒絕，2026-12-22 實測）。
+2. 核對 `title` 是預期的頁面，並記下目前內容最後幾行，Step 5 要對照。
+
+| 症狀 | 處置 |
+|---|---|
+| 找不到工具、未授權、`object_not_found` | 改走 API 或 browser 路徑，不要卡住 |
+| `title` 不符 | 停止，向使用者確認是否找錯頁面 |
+
+讀得到不代表寫得進去：連接器沒有預先檢查編輯權限的方法，權限不足會在 Step 4 回錯誤。
 
 ### API 路徑前置檢查
 
@@ -196,11 +218,13 @@ DRAFT=.verification/$(date +%F)/notion-report/draft.md
 支援的 Markdown 子集：`##`／`###` 標題、`-` 項目、`1.` 編號、`> callout`、
 ```` ``` ```` code block、`---` 分隔線、行內 `**粗體**`／`` `code` ``／`[文字](url)`。
 
-> **不支援表格。** Notion 的 table block 結構複雜且容易寫壞，
+> `> 文字` 在連接器路徑會成為一般引用區塊，不是 callout。
+
+> **表格只有連接器路徑支援**（一般的 `| a | b |` 語法）。API 與 browser 路徑不支援，
 > 要呈現對照資料請改用項目列表（`- 指標：before → after`）。
 
-> **圖片**：Markdown 草稿裡不要寫 `![]()`。browser 路徑可以把本機圖片上傳成 image block
-> （Step 4 B 的「附圖」）；API 路徑目前不支援附圖。要附圖時，草稿最後放一段小標加編號清單
+> **圖片**：Markdown 草稿裡不要寫 `![]()`。連接器與 browser 路徑可以把本機圖片上傳成 image block
+> （Step 4 A、C 的「附圖」）；API 路徑目前不支援附圖。要附圖時，草稿最後放一段小標加編號清單
 > 當圖說（`1. 深色：個人資料`…），圖片會依序接在它後面。別的服務上需要登入才看得到的
 > 圖片網址（例如 GitHub 私有 repo 的附件）Notion 抓不到，不要拿來當外部圖片嵌入。
 
@@ -257,17 +281,61 @@ DRAFT=.verification/$(date +%F)/notion-report/draft.md
 所以無論使用者授權與否，一律先預覽再送出。
 
 ```bash
-cat "$DRAFT"                         # 給使用者看實際文字（兩條路徑都要）
+cat "$DRAFT"                         # 給使用者看實際文字（每條路徑都要）
 python3 "$API" render "$DRAFT"       # 僅 API 路徑：印出 block JSON 與數量，不送出
 ```
 
 把草稿內容貼給使用者過目，並明確說出「這會 append 到 `<頁面標題>` 的末端」——
-頁面標題用 Step 0 `probe` / `probe-js` 拿到的那個，不要用 URL 代稱。
+頁面標題用 Step 0 `notion-fetch` / `probe` / `probe-js` 拿到的那個，不要用 URL 代稱。
 使用者說可以才進 Step 4。帶 `--dry-run` 時到此為止，不執行寫入。
 
 ## Step 4：寫入
 
-### A. API 路徑
+### A. 連接器路徑
+
+**頁面上只准有下面兩種寫入動作**（附圖用的 `notion-create-file-upload` 只建立上傳空間，圖片仍以 `insert_content` 放進頁面）。同一個 `notion-update-page` 工具也能取代或刪除內容，所以要寫死：
+不用 `replace_content`、`update_content`、`update_properties`、`apply_template`，
+不帶 `allow_deleting_content`，不呼叫刪除或搬移類工具。這些寫入工具刻意不放進 `allowed-tools`，
+每次呼叫都要經過權限確認。
+
+`mode=append`（預設）：`notion-update-page`
+
+```json
+{
+  "page_id": "<pageId>",
+  "command": "insert_content",
+  "position": { "type": "end" },
+  "content": "<草稿全文>",
+  "allow_async": false
+}
+```
+
+`allow_async: false` 是為了讓 Step 5 能立刻讀回。仍然回傳 `async_task` 時，用 `notion-get-async-task`
+等到 `succeeded` 再讀回；`failed` 也要先讀回確認，不要直接重送。
+
+`mode=comment`：`notion-create-comment`，帶 `page_id` 與 `markdown`。留言支援粗體、行內 code、連結，
+標題、清單、表格會變成純文字，稿子請寫成段落。
+
+草稿裡不要主動加 user mention，那會通知到人；使用者點名要通知誰時才加。
+
+**附圖（選用，文字驗證過後才做）**
+
+1. 截圖先由主對話看過，再列給使用者確認要傳哪幾張：有沒有拍到該拍的畫面、有沒有不該外流的帳號資料。
+   確認前不上傳。
+2. 每張圖呼叫 `notion-create-file-upload`（帶 `filename`，單檔上限 20 MiB）拿到上傳網址與 `upload_headers`。
+3. 用 `curl` 以 multipart 的 `file` 欄位上傳。`upload_headers` 裡是短效 token，用 Write 工具填進權限 600 的
+   設定檔，再以 `curl -K` 帶入，用完刪掉。不要用 heredoc 或 echo 寫（token 會進指令內容），也不要寫進報告：
+
+   ```bash
+   # 在 scratchpad 或 mktemp -d 的目錄裡執行；cfg 內容為 url = "..." 與 header = "authorization: ..."
+   (umask 077; : > cfg)      # 先建好權限 600 的空檔，再用 Read＋Write 填入
+   curl -sS -K cfg -F "file=@shot.png;type=image/png"; rm -f cfg
+   ```
+
+4. 回傳 `"status":"uploaded"` 後，用一次 `insert_content`（同樣帶 `position: {"type": "end"}`、`allow_async: false`）插入，多張圖依順序各佔一個區塊、中間空一行：
+   `<image source="file-upload://<id>">圖說</image>`。上傳後要盡快放進頁面，逾時未使用的上傳會失效。
+
+### B. API 路徑
 
 `mode=append`（預設）——在頁面末端追加區塊，既有內容完全不動：
 
@@ -284,7 +352,7 @@ python3 "$API" comment "<notion_url>" "$DRAFT"
 > comment 模式會把 Markdown 標記原樣送出（Notion comment 不解析 Markdown），
 > 所以 comment 用的稿子請寫成不含 `##`／`-` 的純文字段落。
 
-### B. browser 路徑
+### C. browser 路徑
 
 沿用 Step 0 已開好的 session（**不要重開，重開會回到頁面頂端**）：
 
@@ -314,7 +382,7 @@ playwright-cli -s=notion eval "$(python3 "$BROWSER" insert-js "$DRAFT")"
 > **不碰系統剪貼簿也不需要 clipboard 權限**。
 
 browser 路徑**不支援 `mode=comment`**（Notion 的 comment 介面需要多步互動，
-不值得為它維護一條脆弱的 UI 流程）。使用者指定 comment 又只有 browser 可用時，
+不值得為它維護一條脆弱的 UI 流程）。使用者指定 comment 又只有 browser 可用（沒有連接器也沒有 token）時，
 說明限制並問他要不要改用 append。
 
 寫完讓 Notion 有時間送出：
@@ -352,6 +420,18 @@ playwright-cli -s=notion eval '() => new Promise(r => setTimeout(() => r("waited
 ## Step 5：讀回驗證（不可省略）
 
 寫完不能只憑 API 回 200 或 paste 事件被接走就宣稱完成——沿用既有紀律：**write-then-verify**。
+
+連接器路徑：工具說明寫著更新沒有警告就不必再讀，本 skill 仍以這一步為準。
+
+`mode=comment`：呼叫 `notion-get-comments`（不要用 `notion-fetch`，它只附留言預覽，會誤判成沒寫進去）。
+剛寫的那則**剛好出現一次**、內文完整，才算過。
+
+`mode=append`（附圖後再做一次）：呼叫 `notion-fetch`，四項全中才算過：
+
+1. 草稿標題那一行在頁面上**剛好出現一次**
+2. Step 0 記下的原有末段仍在，而且排在新內容前面
+3. 標題、清單、表格、code block 讀回來仍是原本的結構，沒有變成一整段純文字
+4. 有附圖時，`<image>` 的數量與順序和上傳的一致
 
 API 路徑：
 
@@ -403,6 +483,8 @@ playwright-cli -s=notion eval '() => { const c = document.querySelector(".notion
 
 | 情況 | 處置 |
 |---|---|
+| （連接器）權限錯誤 | 帳號對該頁沒有編輯權限。停止並告知使用者，不要換路繞過：browser 路徑用的可能是同一個人的登入 |
+| （連接器）逾時或回應不明 | 先照 Step 5 對應的模式讀回（append 用 `notion-fetch`，comment 用 `notion-get-comments`），確認沒寫進去才重送一次 |
 | append 中途失敗（分批送出時） | **不要重跑整份**，先 `readback` 看已寫入多少，只補剩下的 |
 | 寫錯內容 | API 無法整段復原，告知使用者需在 Notion 手動刪除該區塊，並附上要刪的標題 |
 | 頁面很長導致 readback 看不到 | 正常，`readback` 只印最後 n 個；用 `probe` 對照 block 總數變化 |
@@ -418,10 +500,10 @@ playwright-cli -s=notion eval '() => { const c = document.querySelector(".notion
 
 ## 紅線
 
-1. **永不輸出 token 值**，一律走 `NOTION_TOKEN` 環境變數。
+1. **永不輸出 token 值**：API token 一律走 `NOTION_TOKEN` 環境變數，連接器附圖的短效上傳 token 只放暫存設定檔。
 2. **永不寫入 secrets 或個資**到 Notion——那是團隊共用且會被索引的空間。
 3. **不刪除、不覆寫既有內容。** 本 skill 只做 append 與 comment；
-   要修改既有區塊請人工處理，不要用 API 或瀏覽器代改別人寫的東西。
+   要修改既有區塊請人工處理，不要用連接器、API 或瀏覽器代改別人寫的東西。
 4. **共用頁面的寫入視為對外動作**，一律經 Step 3 過目才送出。
 5. 目標頁面歸屬不明時先問使用者，不要憑 URL 自行判斷可不可以寫。
 6. **browser 路徑只做 Step 0／4／5 所列的那幾個 eval，不要即興操作頁面。**

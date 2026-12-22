@@ -76,7 +76,7 @@ agent-skills 只放引擎與流程；驗證 profile、checklist、既往 RCA 等
 /design <需求>              # 建立實作計畫 → plans/active/<slug>.md
 /simplify                  # 自動修正程式碼（dead code、命名、nesting）
 /notion-plan <URL>         # Notion 需求 → 實作計畫
-/notion-report <URL>       # 把成果寫回 Notion（API 優先，指定收件對象）
+/notion-report <URL>       # 把成果寫回 Notion（連接器優先，指定收件對象）
 /worktree                  # 列出所有 worktree 狀態
 /worktree create <name>    # 建立新 worktree
 /worktree cleanup          # 跨 repo（全機）清理已 merge 的 worktree；別名 clean／clear／清理／清除
@@ -104,7 +104,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/design`](#design--開發設計) | 盤點資源 → Plan agent → plan |
 | [`/simplify`](#simplify--自動修正) | `/code-review` 後自動修正（並行互補模式） |
 | [`/notion-plan`](#notion-plan--notion-需求轉計畫) | Notion URL → 自動建立實作計畫 |
-| [`/notion-report`](#notion-report--把成果寫回-notion) | 把成果寫回 Notion，API 優先、無 token 自動退回瀏覽器 |
+| [`/notion-report`](#notion-report--把成果寫回-notion) | 把成果寫回 Notion，連接器優先，其次 API，最後退回瀏覽器 |
 | [`/worktree`](#worktree--git-worktree-管理) | Worktree 建立、狀態、清理 |
 | [`/plan-archive`](#plan-archive--歸檔-plan) | 將完成的 plan 歸檔至 `plans/completed/` |
 | [`/plan-run`](#plan-run--plan-dag-推進器控制流在-stop-hook) | 依 plan.md DAG 推進實作，控制流在 Stop hook（harness 每輪強制查 state 並注入下一步） |
@@ -223,8 +223,8 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 <summary>Features</summary>
 
 - 支援 `notion.com`（新主網域）、`app.notion.com`（含 `/p/` 路徑）、`notion.so`（舊網域）、`notion.site`、短網址等多種 URL 格式
-- Playwright MCP 抓取（Notion 為 CSR，不用 WebFetch）
-- 自動處理長頁面捲動載入、Toggle 展開、登入偵測
+- 優先用 Notion 連接器（MCP）讀取：不開瀏覽器，屬性與完整留言串一併取得
+- 沒有連接器或讀不到時退回 `playwright-cli`（Notion 為 CSR，不用 WebFetch），自動處理長頁面捲動載入、Toggle 展開、登入偵測
 - 擷取內容整理為結構化 Markdown 後，自動觸發 `/design`
 
 </details>
@@ -236,17 +236,18 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 <details>
 <summary>Features</summary>
 
-**兩條寫入路徑，自動選路**（`NOTION_TOKEN` 有值走 API，否則走 browser；`--via` 可強制）：
+**三條寫入路徑，自動選路**（有連接器走連接器，其次 `NOTION_TOKEN` 有值走 API，否則走 browser；`--via` 可強制）：
 
 | 路徑 | 前提 | 代價 |
 |---|---|---|
-| **API**（優先） | 需自建 internal integration，且頁面要加進 Connections | 不開瀏覽器、不注入 snapshot、幾乎不吃 context |
+| **連接器**（優先） | 已連上 Notion MCP 連接器，且帳號對該頁有編輯權限 | 不開瀏覽器、免 token；支援留言、附圖、表格 |
+| **API** | 需自建 internal integration，且頁面要加進 Connections | 不開瀏覽器、不注入 snapshot、幾乎不吃 context |
 | **browser**（退路） | 沿用 `/notion-plan` 的 `notion-profile` 登入 session，免 token | 要開瀏覽器，較慢 |
 
-公司型 workspace 常需管理員核准才能建 integration，所以 browser 路徑不是次等品，而是很多人的唯一可行路徑。兩條路的「定對象 → 組稿 → dry-run」完全共用，只有寫入動作不同。
+公司型 workspace 常需管理員核准才能建 integration，所以沒有連接器時，browser 路徑是很多人的唯一可行路徑。三條路的「定對象 → 組稿 → dry-run」完全共用，只有寫入動作不同。
 
 - **依收件對象調整內容**：`--to pm|design|ops|eng`（可多選），各自有該寫與刻意不寫的項目；未指定時以 `AskUserQuestion` 詢問，不自行推測
-- 兩種寫入模式：`--mode append`（預設）／`--mode comment`（僅 API 路徑）
+- 兩種寫入模式：`--mode append`（預設）／`--mode comment`（連接器與 API 路徑）
 - 只做 append 與 comment，**不刪除、不覆寫**既有內容
 - 寫入前強制 dry-run 過目，寫入後讀回驗證（browser 路徑另檢查 `occurrences: 1`，防重複寫入）
 - browser 路徑用 synthetic paste event 讓 Notion 自己解析 Markdown，**不碰系統剪貼簿、不需 clipboard 權限**
@@ -689,7 +690,7 @@ python ~/Documents/skills-ecosystem-eval/src/learn_eval_bridge.py <skill>.md --m
 /notion-report https://app.notion.com/p/workspace/abc123 --to pm
 /notion-report <URL> --to pm,design         # 多對象，各自分區
 /notion-report <URL> --to ops --mode comment
-/notion-report <URL> --to eng --via browser # 強制走瀏覽器（無 API token 時自動）
+/notion-report <URL> --to eng --via browser # 強制走瀏覽器（沒有連接器與 API token 時自動）
 /notion-report <URL> --to eng --dry-run     # 只出稿不寫入
 ```
 
@@ -767,6 +768,6 @@ Output quality evaluation using [Anthropic skill-creator](https://github.com/ant
 | `/pr` | Pending | 涉及 git push + GitHub API，需 mock |
 | `/update` | Pending | nested agents (`general-purpose` 文件更新 + 審查 + inline pattern 提取) |
 | `/notion-plan` | Pending | 依賴外部 Notion 頁面 |
-| `/notion-report` | Pending | 寫入外部 Notion 頁面；API 路徑需 mock，browser 路徑需登入 session |
+| `/notion-report` | Pending | 寫入外部 Notion 頁面；連接器路徑需已連線的帳號，API 路徑需 mock，browser 路徑需登入 session |
 
 </details>

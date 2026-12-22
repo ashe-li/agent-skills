@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Added
+- **`/notion-plan` 與 `/notion-report` 新增 Notion 連接器（MCP）路徑，並設為優先**：原本讀取一定要開瀏覽器，寫入沒有 API token 時也只能走瀏覽器，而且不能留言。現在有連接器就直接讀寫，`/notion-report` 因此免 token 就能留言、附圖、寫表格，`--via` 多一個 `connector` 選項；沒有連接器時，原本的 API 與瀏覽器路徑照舊。寫入只准用 `insert_content`（頁尾）與留言，取代、刪除類動作明文禁用，寫入工具不放進 `allowed-tools`；dry-run 過目與寫入後讀回不變，換路只能發生在寫入之前。實測得到並寫進 skill 的限制：`www.notion.com` 格式的 URL 會被 fetch 拒絕，要改傳 pageId；fetch 只附留言預覽，完整討論串要另外讀；直接 fetch 整個資料庫回傳過大，改用 view 查詢。
+
 ## [v3.10.1] - 2026-12-19
 
 ### Changed

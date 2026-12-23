@@ -6,7 +6,7 @@
 疑似憑證先遮蔽再寫檔；遮蔽靠樣式比對，不保證完整，檔案權限 0600。
 
 一次寫兩個檔，段落編號相同：
-- 短版：全部使用者訊息、最後一份 compact 摘要，加上最近一段對話，約 --max-chars 字。
+- 短版：全部使用者訊息、最後一份 compact 摘要，加上最近一段對話，通常約 --max-chars 字；使用者訊息太多時截短較舊的。
 - 完整版：每一則都在，供顧問搜尋。過長的單則仍會截斷。
 
 Usage:
@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Optional
 
 DEFAULT_MAX_CHARS = 30_000
+USER_SHARE = 2  # 使用者訊息最多先用掉上限的二分之一，更舊的截短
+OLD_USER_CHARS = 200
 MIN_RECENT_SHARE = 3  # 使用者訊息很多時，最近一段至少仍有上限的三分之一
 LIMITS = {
     "user": 6_000,
@@ -48,25 +50,46 @@ LABELS = {
 }
 SESSION_RE = re.compile(r"[A-Za-z0-9-]{8,64}")
 REMINDER_RE = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
+OUTPUT_RE = re.compile(r"\s*<(?:bash-std(?:out|err)|local-command-std(?:out|err))>")
 REDACTED = "[REDACTED]"
 SECRET_RES = (
     re.compile(
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL
+        r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)", re.DOTALL
     ),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
     re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}"),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\b(?:glsa|npm|hf)_[A-Za-z0-9_]{16,}"),
+    re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\bxox[a-z]-[A-Za-z0-9-]{10,}"),
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     re.compile(r"\bAIza[A-Za-z0-9_-]{30,}"),
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?"),
 )
 BEARER_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}")
-URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s/@]+@")
-KEY_VALUE_RE = re.compile(
-    r"(?i)([\w-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w-]*"
-    r"\\*[\"']?\s*[:=]\s*\\*[\"']?)([^\s\"',;}\\]{8,})"
+URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,20}://[^\s:/@]*):[^\s/@]+@")
+# 重複次數都設上限：沒有上限時，一長串重複字元會讓比對時間隨長度平方成長
+SENSITIVE = (
+    r"[\w-]{0,64}(?:password|passwd|passphrase|[_-]pwd|secret|token|credential"
+    r"|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]{0,64}"
+)
+QUOTE = r"\\{0,8}[\"']"  # 工具結果常是 JSON 字串，引號前面會有跳脫字元
+# 每一條的第 1 組是要保留的前綴，後面整段換成 REDACTED；引號內的值要遮到收尾引號，不能停在逗號或分號
+PAIR_RES = (
+    re.compile(
+        rf"(?i)((?<![\w-]){SENSITIVE}(?:{QUOTE})?\s*[:=]\s*(?P<q>{QUOTE}))(?:(?!(?P=q))[^\n])+(?=(?P=q))"
+    ),
+    re.compile(rf"(?i)((?<![\w-]){SENSITIVE}(?:{QUOTE})?\s*[:=]\s*(?:{QUOTE})?)[^\s\"',;}}\\]{{8,}}"),
+    re.compile(rf"(?i)((?<![\w-])--?{SENSITIVE}\s+(?P<q>{QUOTE}))(?:(?!(?P=q))[^\n])+(?=(?P=q))"),
+    re.compile(rf"(?i)((?<![\w-])--?{SENSITIVE}\s+)[^\s\"'\\-][^\s\"'\\]{{5,}}"),
+    re.compile(rf"(?i)({QUOTE}--?{SENSITIVE}{QUOTE}\s*,\s*{QUOTE})[^\"'\\]+"),
+    re.compile(
+        rf"(?i)((?:name|key){QUOTE}\s*:\s*{QUOTE}{SENSITIVE}{QUOTE}\s*,\s*{QUOTE}value{QUOTE}\s*:\s*{QUOTE})"
+        r"[^\"'\\]+"
+    ),
+    re.compile(rf"(?i)(\s(?:-u|--user)[ =](?:{QUOTE})?[^\s:\"'\\]+:)[^\s\"'\\]+"),
+    re.compile(rf"(?i)(\b(?:authorization|(?:set-)?cookie)(?:{QUOTE})?\s*[:=]\s*(?:{QUOTE})?)[^\r\n\"'\\]{{4,}}"),
 )
 
 
@@ -81,7 +104,9 @@ def redact(text: str) -> str:
         text = pattern.sub(REDACTED, text)
     text = BEARER_RE.sub(rf"\1 {REDACTED}", text)
     text = URL_CRED_RE.sub(rf"\1:{REDACTED}@", text)
-    return KEY_VALUE_RE.sub(rf"\1{REDACTED}", text)
+    for pattern in PAIR_RES:
+        text = pattern.sub(rf"\1{REDACTED}", text)
+    return text
 
 
 def redact_deep(value: Any) -> Any:
@@ -146,9 +171,11 @@ def user_entries(row: dict[str, Any], content: Any) -> Iterator[Optional[Entry]]
             if isinstance(block, dict) and block.get("type") == "tool_result":
                 prefix = "（失敗）" if block.get("is_error") else ""
                 yield make_entry("tool_result", prefix + text_of(block.get("content")))
-    kind = user_kind(row)
+    kind, text = user_kind(row), text_of(content)
+    if kind == "user" and OUTPUT_RE.match(text):
+        kind = "auto"  # `!` 指令的輸出；指令本身才是使用者打的
     if kind:
-        yield make_entry(kind, text_of(content))
+        yield make_entry(kind, text)
 
 
 def assistant_entries(content: Any) -> Iterator[Optional[Entry]]:
@@ -220,9 +247,24 @@ def select_recent(entries: tuple[Entry, ...], max_chars: int) -> tuple[int, ...]
     return tuple(sorted(pinned | recent))
 
 
-def tighten(entries: tuple[Entry, ...]) -> tuple[Entry, ...]:
-    """短版的工具呼叫與結果截得更短，完整版仍有較長的內容。"""
-    return tuple(Entry(e.kind, clip(e.text, BRIEF_LIMITS.get(e.kind, len(e.text)))) for e in entries)
+def old_users(entries: tuple[Entry, ...], max_chars: int) -> frozenset[int]:
+    """要截短的使用者訊息：由新到舊放滿額度後，其餘較舊的都算。第一則是原始要求，不截短。"""
+    users = [i for i, e in enumerate(entries) if e.kind == "user"]
+    budget = max_chars // USER_SHARE
+    for position in range(len(users) - 1, 0, -1):
+        budget -= len(entries[users[position]].text)
+        if budget < 0:
+            return frozenset(users[1 : position + 1])
+    return frozenset()
+
+
+def tighten(entries: tuple[Entry, ...], max_chars: int = DEFAULT_MAX_CHARS) -> tuple[Entry, ...]:
+    """短版截得更短，完整版仍有較長的內容；使用者訊息每一則都在，太多時只截短較舊的。"""
+    old = old_users(entries, max_chars)
+    return tuple(
+        Entry(e.kind, clip(e.text, OLD_USER_CHARS if i in old else BRIEF_LIMITS.get(e.kind, len(e.text))))
+        for i, e in enumerate(entries)
+    )
 
 
 def render_body(entries: tuple[Entry, ...], indices: Iterable[int]) -> str:
@@ -242,13 +284,16 @@ def render_full(entries: tuple[Entry, ...]) -> str:
     return f"# 對話逐字稿（完整版）\n\n{NOTICE}\n" + render_body(entries, range(len(entries)))
 
 
-def render_brief(entries: tuple[Entry, ...], indices: tuple[int, ...], full: Path) -> str:
+def render_brief(
+    entries: tuple[Entry, ...], indices: tuple[int, ...], full: Path, max_chars: int = DEFAULT_MAX_CHARS
+) -> str:
     head = (
         f"# 對話逐字稿（短版）\n\n{NOTICE}\n"
         f"共 {len(entries)} 則，這裡收錄 {len(indices)} 則：全部使用者訊息、最後一份 compact 摘要、最近一段對話。\n"
+        "使用者訊息太多時，較舊的會截短，原文在完整版。\n"
         f"完整版：{full}\n兩份的段落編號相同，需要時用 Grep 搜 `## \\[編號\\]` 或關鍵字，再讀那一段。\n"
     )
-    return head + render_body(tighten(entries), indices)
+    return head + render_body(tighten(entries, max_chars), indices)
 
 
 def find_session(session: str, root: Path) -> Optional[Path]:
@@ -265,9 +310,26 @@ def write_private(text: str, out: Optional[Path], suffix: str) -> Path:
     else:
         path = out
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", errors="replace") as handle:
+            handle.write(text)
+    except OSError:
+        path.unlink(missing_ok=True)
+        raise
     return path
+
+
+def write_pair(entries: tuple[Entry, ...], out: Optional[Path], max_chars: int) -> tuple[Path, Path, str]:
+    """寫完整版與短版；短版寫不出來時刪掉剛建立的完整版，不留下沒人知道的逐字稿。"""
+    indices = select_recent(tighten(entries, max_chars), max_chars)
+    full = write_private(render_full(entries), out.with_suffix(".full.md") if out else None, ".full.md")
+    text = render_brief(entries, indices, full, max_chars)
+    try:
+        path = write_private(text, out, ".md")
+    except OSError:
+        full.unlink(missing_ok=True)
+        raise
+    return path, full, f"短版收錄 {len(indices)}／{len(entries)} 則、{len(text)} 字"
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -284,16 +346,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
     with source.open(encoding="utf-8", errors="replace") as handle:
         entries = parse(handle)
-    indices = select_recent(tighten(entries), args.max_chars)
-    full_out = args.out.with_suffix(".full.md") if args.out else None
     try:
-        full = write_private(render_full(entries), full_out, ".full.md")
-        text = render_brief(entries, indices, full)
-        path = write_private(text, args.out, ".md")
+        path, full, note = write_pair(entries, args.out, args.max_chars)
     except OSError as exc:
         print(f"寫不出逐字稿：{type(exc).__name__}", file=sys.stderr)
         return 2
-    print(f"{path}\n{full}\n短版收錄 {len(indices)}／{len(entries)} 則、{len(text)} 字")
+    print(f"{path}\n{full}\n{note}")
     return 0
 
 

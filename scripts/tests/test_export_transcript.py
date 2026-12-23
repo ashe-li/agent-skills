@@ -11,6 +11,7 @@ import io
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -55,6 +56,11 @@ class Attribution(unittest.TestCase):
     def test_mid_turn_message_is_user(self):
         row = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "KB"}}
         self.assertEqual(self.kinds(row), ["user"])
+
+    def test_shell_output_is_not_user_but_the_command_is(self):
+        rows = (user("<bash-input>ls</bash-input>"), user("<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>"),
+                user("<local-command-stdout>x</local-command-stdout>"))
+        self.assertEqual(self.kinds(*rows), ["user", "auto", "auto"])
 
     def test_compact_summary(self):
         self.assertEqual(self.kinds(user("s", isCompactSummary=True)), ["summary"])
@@ -132,6 +138,33 @@ class Redaction(unittest.TestCase):
     def test_redacts_escaped_json_in_results(self):
         self.assertNotIn("Zq8vN3kLw2Pt", mod.redact(r'{\"password\": \"Zq8vN3kLw2Pt\"}'))
 
+    def test_redacts_common_command_and_config_forms(self):
+        v = "Zq8vN3kLw2Pt"
+        samples = (
+            f"psql --password {v}", f"cli --token '{v}'", f'["--token", "{v}"]', f"curl -u admin:{v} https://h",
+            f"redis://:{v}@h", f"Authorization: token {v}", f"Cookie: session={v}; a=b",
+            json.dumps({"name": "DB_PASSWORD", "value": v}), json.dumps(json.dumps({"name": "DB_PASSWORD", "value": v})),
+            f"PASSPHRASE={v}", f"private_key={v}", f"DB_PWD={v}", "PASS" + f'WORD="Abcdefgh1;{v}"', "PASS" + f'WORD="Ab1,{v}"',
+            "glsa" + f"_{v}{v}", "npm" + f"_{v}{v}", "hf" + f"_{v}{v}", "GOC" + f"SPX-{v}{v}",
+            "-----BEGIN PGP " + f"PRIVATE KEY BLOCK-----\n{v}\n-----END PGP PRIVATE KEY BLOCK-----",
+        )
+        for sample in samples:
+            with self.subTest(sample):
+                self.assertNotIn(v, mod.redact(sample))
+
+    def test_ordinary_commands_untouched(self):
+        for text in ("PWD=/Users/someone/project", "git push -u origin feat/x", "--max-tokens 4096",
+                     "docker run --user 1000 image", "這個 token 的用量", 'password=""'):
+            with self.subTest(text):
+                self.assertEqual(mod.redact(text), text)
+
+    def test_long_word_does_not_stall(self):
+        for unit in ("a-", "token", "\\", '"', " ", " -u "):
+            with self.subTest(unit):
+                started = time.monotonic()
+                mod.redact(unit * (40_000 // len(unit)))
+                self.assertLess(time.monotonic() - started, 3)
+
     def test_redacts_before_clipping(self):
         secret = "sk-" + "Z9" * 40
         limit = mod.LIMITS["tool_result"]
@@ -177,6 +210,14 @@ class Brief(unittest.TestCase):
         self.assertLess(len(result.text), 700)
         self.assertEqual(spoken.text, long)
 
+    def test_many_user_messages_stay_near_the_limit(self):
+        entries = tuple(mod.Entry("user", f"{i:03d}" + "u" * 5_997) for i in range(40))
+        short = mod.tighten(entries, 30_000)
+        self.assertEqual(short[0], entries[0])
+        self.assertEqual(short[-2:], entries[-2:])
+        self.assertTrue(all(s.text.startswith(e.text[:3]) for s, e in zip(short, entries)))
+        self.assertLess(sum(len(e.text) for e in short), 30_000)
+
     def test_clip_keeps_head_and_tail(self):
         out = mod.clip("H" + "x" * 100 + "T", 20)
         self.assertTrue(out.startswith("H") and out.endswith("T"))
@@ -205,6 +246,17 @@ class Cli(unittest.TestCase):
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
                 self.assertIn("## [1] 使用者\n\n要求", path.read_text(encoding="utf-8"))
             self.assertEqual(self.run_main(*argv)[0], 2)
+
+    def test_failed_brief_leaves_no_full_copy_and_bad_unicode_is_written(self):
+        entries = (mod.Entry("user", "bad \ud83d end"),)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "t.md"
+            mod.write_pair(entries, out, 100)
+            self.assertIn("bad ? end", out.read_text(encoding="utf-8"))
+            (Path(tmp) / "t.full.md").unlink()
+            with self.assertRaises(FileExistsError):
+                mod.write_pair(entries, out, 100)
+            self.assertFalse((Path(tmp) / "t.full.md").exists())
 
     def test_unknown_or_unsafe_session(self):
         with tempfile.TemporaryDirectory() as tmp:

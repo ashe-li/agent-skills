@@ -88,6 +88,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 /evidence-check <技術決策>     # 四維度獨立證據查驗（single-shot）
 /handoff                   # 產出跨 context 接手 prompt（適用 compact 前/換機器/開新 session）
 /blast-radius              # 改共用元件前，找出安全所依賴的那一個事實並實跑證明
+/ask-advisor               # 請更強的模型讀過整段對話後給方向建議
 /plan-run <plan.md>        # 依 plan DAG 推進實作（Stop hook 每輪注入下一步）
 /dispatch-loop             # 逐 step 派工 + 抽查驗收 + token 預算的委派迴圈
 /figma-verify              # Figma vs local 對齊表 + ship gate
@@ -115,6 +116,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/evidence-check`](#evidence-check--獨立證據查驗) | 四維度並行調查(學術/業界/實踐/社群)，偵測跨來源衝突 |
 | [`/handoff`](#handoff--跨-context-接手-prompt) | 萃取對話脈絡，產出可貼到新 context/compact 後的自包含 prompt |
 | [`/blast-radius`](#blast-radius--改動會在別處弄壞什麼) | 改共用元件或 shared API 前，找出安全所依賴的那一個事實並實跑證明（證據 5 級） |
+| [`/ask-advisor`](#ask-advisor--請更強的模型看過整段對話) | 動手前需求不明確或卡關時，把 session 逐字稿交給唯讀顧問判斷方向；接替內建 advisor |
 | [`/rca`](#rca--四路平行-rca--對抗式彙整) | 告警（Sentry／Grafana／CI）→ 四路唯讀平行調查 → 用新證據裁決矛盾 → 根因＋falsifier＋修復 PR 草稿 |
 | [`/alert-triage`](#alert-triage--firing-alert-live-data-rca--分類) | firing Grafana/Loki alert → live-data RCA → 分類 benign vs real；real 才開 guardrail PR，report 沉澱到 KB |
 | [`/hotfix-fix`](#hotfix-fix--內容交給-subagent-實作--上線分支-pr-掛-preview--preview-驗收) | 指令後面的內容原文交給 subagent 拆任務實作 → 上線分支 PR 掛 preview → fresh-context 驗收員在 preview 逐項檢查並貼回 PR，不 merge |
@@ -354,6 +356,26 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 - 「改 shared API／hook／util 前」
 
 **來源：** 移植自 cursor/plugins pstack（a19705b），已改寫。
+
+</details>
+
+### `/ask-advisor` — 請更強的模型看過整段對話
+
+接替 Claude Code 將停用的[內建 advisor](https://code.claude.com/docs/en/advisor)（訂閱與 Console 帳號 2027-01-05）。把目前 session 匯出成精簡逐字稿，交給唯讀顧問（預設 Fable）判斷方向。模型可自動觸發。
+
+<details>
+<summary>Features</summary>
+
+- 兩個時機：動手前需求不明確、卡關（同一個錯誤第二次或結果對不上預期）；換做法與宣告完成前由主模型自己檢查
+- 顧問讀逐字稿而不是主模型的摘要，避免把主模型的誤解一起帶過去
+- 逐字稿分得出使用者親手打的訊息與自動通知；疑似憑證以樣式遮蔽（不保證完整），檔案權限 0600，不含 thinking
+- 先給短版，通常約 3 萬字（每一則使用者訊息＋最近一段對話，使用者訊息太多時截短較舊的），完整版另存、段落編號相同，顧問需要時自己搜尋
+- 顧問定義 `agents/advisor.md` 只有 Read／Grep／Glob，要 symlink 進 `~/.claude/agents/` 並開新 session 才會註冊
+- 看方向，不取代驗收；建議與第一手證據衝突時帶證據再問一次
+
+**觸發語句範例：**
+- 「問一下顧問」「請顧問看一下」
+- 「第二意見」「這個方向對嗎」
 
 </details>
 
@@ -640,6 +662,7 @@ python ~/Documents/skills-ecosystem-eval/src/learn_eval_bridge.py <skill>.md --m
 ├─ UI PR ship 前對 Figma → /figma-verify
 ├─ PR 驗收要留證據附圖 → /pr-evidence-comment
 ├─ 改共用元件／shared API 前 → /blast-radius
+├─ 方向要第二意見 ───→ /ask-advisor
 ├─ Plan 要收尾 ─────→ /plan-archive
 ├─ 需要 worktree ───→ /worktree create <name>
 ├─ Worktree 要清理 ─→ /worktree cleanup

@@ -57,7 +57,7 @@ git -C <repo> rev-parse --verify "origin/<上線分支>"
 4. 從 origin/<上線分支> 開新 worktree 與分支，不在主 worktree 切分支；repo 用 husky 時，新 worktree 裝好依賴後跑 `pnpm exec husky install`（或對應 package manager 的 exec，用 repo 鎖定的版本）；還沒裝依賴就從主 worktree 複製 `.husky/_/husky.sh`。不要裸跑 `npx husky install`：worktree 沒有 node_modules 時 npx 會抓到別的 husky 版本（例如 v9），把所有 worktree 共用的 `core.hooksPath` 改掉，pre-commit 從此靜默不跑。commit 前確認 `git config core.hooksPath` 沒被改動，且 hook 輸出看得到 lint 與 type-check
 5. 逐項修正；既有正確輸入的行為不變；舊資料呈現會改變時停下回報
 6. 測試：每項修正前紅、修正後綠，加 null／缺欄位／有效輸入回歸案例
-7. 跑相關測試、type-check、lint，全綠。使用者或 repo 有本機資源規則時以它為準（例如重型檢查交給 CI、本機只跑單檔快檢，交出去的項目以步驟 10 的 CI 結果為準）；沒有這類規則才在本機全跑
+7. 跑相關測試、type-check、lint，全綠。使用者或 repo 有本機資源規則時以它為準（例如重型檢查交給 CI、本機只跑單檔快檢）；沒有這類規則才在本機全跑。交給 CI 的每一項都要在步驟 10 對到一個實際跑過且通過的 check；CI 沒有涵蓋、規則又不准本機跑，就停下回報缺口，不算全綠。commit hook 自帶的檢查照常跑，規則明文禁止它在本機跑時停下回報，不繞過 hook
 8. 只 stage 改到的檔；不 --no-verify、不 git add -A、不 git stash -u
 9. push，gh pr create --base <上線分支>，掛 `<preview label>`；PR 描述寫結論、每項任務的根因與修法、Test plan（只勾實際驗過的），Test plan 留一項「preview 驗收」不勾
 10. 等 CI 跑完、等 preview 部署完成，取得 preview URL（PR 上的部署留言或 repo 規則）

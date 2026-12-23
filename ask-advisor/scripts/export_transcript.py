@@ -74,6 +74,7 @@ SENSITIVE = (
     r"[\w-]{0,64}(?:password|passwd|passphrase|[_-]pwd|secret|token|credential"
     r"|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]{0,64}"
 )
+SECRET_NAME_RE = re.compile(SENSITIVE, re.IGNORECASE)
 QUOTE = r"\\{0,8}[\"']"  # 工具結果常是 JSON 字串，引號前面會有跳脫字元
 # 每一條的第 1 組是要保留的前綴，後面整段換成 REDACTED；引號內的值要遮到收尾引號，不能停在逗號或分號
 PAIR_RES = (
@@ -89,7 +90,7 @@ PAIR_RES = (
         r"[^\"'\\]+"
     ),
     re.compile(rf"(?i)(\s(?:-u|--user)[ =](?:{QUOTE})?[^\s:\"'\\]+:)[^\s\"'\\]+"),
-    re.compile(rf"(?i)(\b(?:authorization|(?:set-)?cookie)(?:{QUOTE})?\s*[:=]\s*(?:{QUOTE})?)[^\r\n\"'\\]{{4,}}"),
+    re.compile(rf"(?i)(\b(?:authorization|(?:set-)?cookie)(?:{QUOTE})?\s*[:=]\s*(?:{QUOTE})?)[^\r\n\"'\\\u3000-\u9fff\uff00-\uffef]{{4,}}"),
 )
 
 
@@ -116,7 +117,10 @@ def redact_deep(value: Any) -> Any:
     if isinstance(value, list):
         return [redact_deep(item) for item in value]
     if isinstance(value, dict):
-        return {key: redact_deep(item) for key, item in value.items()}
+        return {
+            key: REDACTED if isinstance(item, str) and SECRET_NAME_RE.fullmatch(key) else redact_deep(item)
+            for key, item in value.items()
+        }
     return value
 
 

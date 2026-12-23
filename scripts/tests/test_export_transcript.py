@@ -125,6 +125,7 @@ class Redaction(unittest.TestCase):
             {"content": f"x\n{token}"},
             {"command": "use sk_" + "live_" + "a1B2" * 6},
             {"password": value},
+            {"password": f'ab"{value}'},
             {"edits": [{"new_string": f"SECRET='{value}'"}]},
         )
         for data in inputs:
@@ -154,7 +155,7 @@ class Redaction(unittest.TestCase):
 
     def test_ordinary_commands_untouched(self):
         for text in ("PWD=/Users/someone/project", "git push -u origin feat/x", "--max-tokens 4096",
-                     "docker run --user 1000 image", "這個 token 的用量", 'password=""'):
+                     "docker run --user 1000 image", "這個 token 的用量", "cookie: 中文說明不是憑證", 'password=""'):
             with self.subTest(text):
                 self.assertEqual(mod.redact(text), text)
 

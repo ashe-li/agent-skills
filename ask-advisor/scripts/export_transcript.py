@@ -54,6 +54,7 @@ SECRET_RES = (
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL
     ),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"),
     re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{16,}"),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\bxox[a-z]-[A-Za-z0-9-]{10,}"),
@@ -65,7 +66,7 @@ BEARER_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}")
 URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s:/@]+):[^\s/@]+@")
 KEY_VALUE_RE = re.compile(
     r"(?i)([\w-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w-]*"
-    r"[\"']?\s*[:=]\s*[\"']?)([^\s\"',;}]{8,})"
+    r"\\*[\"']?\s*[:=]\s*\\*[\"']?)([^\s\"',;}\\]{8,})"
 )
 
 
@@ -81,6 +82,17 @@ def redact(text: str) -> str:
     text = BEARER_RE.sub(rf"\1 {REDACTED}", text)
     text = URL_CRED_RE.sub(rf"\1:{REDACTED}@", text)
     return KEY_VALUE_RE.sub(rf"\1{REDACTED}", text)
+
+
+def redact_deep(value: Any) -> Any:
+    """轉成 JSON 之前逐字串遮蔽：序列化後引號與換行會變成跳脫字元，樣式比對不到。"""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [redact_deep(item) for item in value]
+    if isinstance(value, dict):
+        return {key: redact_deep(item) for key, item in value.items()}
+    return value
 
 
 def clip(text: str, limit: int) -> str:
@@ -143,7 +155,7 @@ def assistant_entries(content: Any) -> Iterator[Optional[Entry]]:
     yield make_entry("assistant", text_of(content))
     for block in content if isinstance(content, list) else ():
         if isinstance(block, dict) and block.get("type") == "tool_use":
-            args = json.dumps(block.get("input", {}), ensure_ascii=False)
+            args = json.dumps(redact_deep(block.get("input", {})), ensure_ascii=False)
             yield make_entry("tool_use", f"{block.get('name', '?')} {args}")
 
 

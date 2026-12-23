@@ -110,6 +110,28 @@ class Redaction(unittest.TestCase):
         text = "input_tokens 1234, see https://example.com/a?b=c"
         self.assertEqual(mod.redact(text), text)
 
+    def test_redacts_inside_tool_arguments(self):
+        value = "Zq8vN3kLw2Pt"
+        token = "ghp_" + "a1B2" * 8
+        inputs = (
+            {"command": f'DB_PASSWORD="{value}" psql'},
+            {"command": 'curl -d \'{"api_key": "' + value + '"}\''},
+            {"content": f"x\n{token}"},
+            {"command": "use sk_" + "live_" + "a1B2" * 6},
+            {"password": value},
+            {"edits": [{"new_string": f"SECRET='{value}'"}]},
+        )
+        for data in inputs:
+            with self.subTest(data=data):
+                block = {"type": "tool_use", "name": "Bash", "input": data}
+                text = [e for e in mod.assistant_entries([block]) if e][0].text
+                self.assertIn(mod.REDACTED, text)
+                self.assertNotIn(value, text)
+                self.assertNotIn("a1B2a1B2", text)
+
+    def test_redacts_escaped_json_in_results(self):
+        self.assertNotIn("Zq8vN3kLw2Pt", mod.redact(r'{\"password\": \"Zq8vN3kLw2Pt\"}'))
+
     def test_redacts_before_clipping(self):
         secret = "sk-" + "Z9" * 40
         limit = mod.LIMITS["tool_result"]

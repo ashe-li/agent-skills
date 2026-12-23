@@ -17,7 +17,7 @@
 | `readonly-verifier.md` | 唯讀驗收員，fresh-context 事實查核、PR／部署驗收 | 需要「驗證不自驗」的第二雙眼睛；派工 prompt 需指定證據目錄與引用使用者原話 | `/rca` 硬規則 1 與 Step 3 |
 | `Explore.md` | 唯讀搜尋定位，覆寫內建 Explore，預設 Haiku；工具只有 Read／Grep／Glob | 找檔、找符號、找設定，應要求說明呼叫路徑；範圍模糊或跨多命名慣例時呼叫帶 `model: "sonnet"` 升級；要查 git 歷史改派有 Bash 的 agent | `/dispatch-loop` 型態微調「搜尋定位」 |
 | `log-reader.md` | 讀測試輸出與 log，逐筆回報失敗，Haiku | 跑完測試或拿到 CI／執行 log 後，只需要失敗清單、不需要根因判斷 | `/dispatch-loop` 角色分工 Haiku 列 |
-| `advisor.md` | 唯讀顧問，讀整段對話逐字稿後判斷方向；工具只有 Read／Grep／Glob，預設 Fable，要註冊後白名單才生效 | 動手前、卡關、換做法、宣告完成前；不做逐項驗收 | `/ask-advisor` Step 2 |
+| `advisor.md` | 唯讀顧問，讀整段對話逐字稿後判斷方向；工具只有 Read／Grep／Glob，預設 Fable，要註冊後白名單才生效 | 動手前需求不明確、卡關；不做逐項驗收 | `/ask-advisor` Step 2 |
 | `headed-verifier.md` | Headed 驗收員，真實瀏覽器（CLI）視覺與行為驗收，非 GET 請求逐筆記錄 | UI 或行為變更需要 headed 驗收；派工 prompt 需引用使用者原話並明文授權（或不授權）寫入型驗收 | `/pr-evidence-comment` Step 1、`/verify-change` Step 4 |
 
 選錯定義檔的常見徵兆：把「審查」誤派成「更新」（doc-reviewer 只讀不寫，doc-updater 才會 Edit 檔案）、把「分診」誤派成「審查」（complexity-triage 只做影響面粗估，不做逐項 PASS/FAIL）。

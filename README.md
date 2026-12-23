@@ -116,7 +116,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/evidence-check`](#evidence-check--獨立證據查驗) | 四維度並行調查(學術/業界/實踐/社群)，偵測跨來源衝突 |
 | [`/handoff`](#handoff--跨-context-接手-prompt) | 萃取對話脈絡，產出可貼到新 context/compact 後的自包含 prompt |
 | [`/blast-radius`](#blast-radius--改動會在別處弄壞什麼) | 改共用元件或 shared API 前，找出安全所依賴的那一個事實並實跑證明（證據 5 級） |
-| [`/ask-advisor`](#ask-advisor--請更強的模型看過整段對話) | 動手前／卡關／換做法／宣告完成前，把 session 逐字稿交給唯讀顧問判斷方向；接替內建 advisor |
+| [`/ask-advisor`](#ask-advisor--請更強的模型看過整段對話) | 動手前需求不明確或卡關時，把 session 逐字稿交給唯讀顧問判斷方向；接替內建 advisor |
 | [`/rca`](#rca--四路平行-rca--對抗式彙整) | 告警（Sentry／Grafana／CI）→ 四路唯讀平行調查 → 用新證據裁決矛盾 → 根因＋falsifier＋修復 PR 草稿 |
 | [`/alert-triage`](#alert-triage--firing-alert-live-data-rca--分類) | firing Grafana/Loki alert → live-data RCA → 分類 benign vs real；real 才開 guardrail PR，report 沉澱到 KB |
 | [`/hotfix-fix`](#hotfix-fix--內容交給-subagent-實作--上線分支-pr-掛-preview--preview-驗收) | 指令後面的內容原文交給 subagent 拆任務實作 → 上線分支 PR 掛 preview → fresh-context 驗收員在 preview 逐項檢查並貼回 PR，不 merge |
@@ -366,7 +366,7 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 <details>
 <summary>Features</summary>
 
-- 四個時機：動手前、同一個錯誤第二次、換做法、宣告完成前；單檔小改與純查詢不用
+- 兩個時機：動手前需求不明確、卡關（同一個錯誤第二次或結果對不上預期）；換做法與宣告完成前由主模型自己檢查
 - 顧問讀逐字稿而不是主模型的摘要，避免把主模型的誤解一起帶過去
 - 逐字稿分得出使用者親手打的訊息與自動通知；疑似憑證以樣式遮蔽（不保證完整），檔案權限 0600，不含 thinking
 - 先給約 3 萬字的短版（全部使用者訊息＋最近一段對話），完整版另存、段落編號相同，顧問需要時自己搜尋

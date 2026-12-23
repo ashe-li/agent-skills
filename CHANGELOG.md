@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### Added
-- **`/ask-advisor` 與 `agents/advisor.md`：接替 Claude Code 將停用的內建 advisor**：內建版在訂閱與 Console 帳號 2027-01-05 關閉。新 skill 把目前 session 匯出成精簡逐字稿，交給唯讀顧問（預設 Fable）在動手前、卡關、換做法、宣告完成前判斷方向。逐字稿會區分使用者訊息與自動通知、以樣式遮蔽疑似憑證、先給約 3 萬字的短版，完整版另存供顧問搜尋。與內建版的差別：不含 thinking、長輸出會截斷，但顧問能自己讀檔查證。測試：`scripts/tests/test_export_transcript.py`。
+- **`/ask-advisor` 與 `agents/advisor.md`：接替 Claude Code 將停用的內建 advisor**：內建版在訂閱與 Console 帳號 2027-01-05 關閉。新 skill 把目前 session 匯出成精簡逐字稿，交給唯讀顧問（預設 Fable）在動手前需求不明確或卡關時判斷方向。逐字稿會區分使用者訊息與自動通知、以樣式遮蔽疑似憑證、先給約 3 萬字的短版，完整版另存供顧問搜尋。與內建版的差別：不含 thinking、長輸出會截斷，但顧問能自己讀檔查證。測試：`scripts/tests/test_export_transcript.py`。
 
 ## [v3.11.0] - 2026-12-22
 

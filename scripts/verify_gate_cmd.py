@@ -13,7 +13,8 @@ The scanner understands quotes, backslash escapes, comments, `${...}`,
 heredocs (including heredocs inside `"$(cat <<'EOF' ...)"`), redirections and
 the list operators `;`, `&&`, `||`, `|`, `&` and newline. A simple assignment
 on its own line (`E="python3 .../verify_engine.py"`) is remembered so that a
-later `$E pr register` in the same command is recognised. Anything it does not
+later `$E pr register` in the same command is recognised. The skills' one-line
+`E() { python3 ".../verify_engine.py" "$@"; }` is accepted as well. Anything else it does not
 understand (brace groups, process substitution, `;;`, unterminated quotes)
 makes the whole command unparseable; an unparseable command matches nothing,
 and `mentions_pr_create` lets the hook record that coverage gap. Nothing here
@@ -33,6 +34,12 @@ KIND_PR_CREATE, KIND_PUSH, KIND_REGISTER = "gh-pr-create", "git-push", "pr-regis
 KIND_PR_CREATE_NOOP = "gh-pr-create-noop"  # --help / -h / --dry-run: creates nothing
 KIND_HEAD_MOVE = "git-head-move"  # internal: a later checkout / switch in the same command
 DYNAMIC_VALUE = "\x00dynamic"  # option_value: the option is present but its value is not static
+
+# The one function definition the skills use. Brace groups stay unparseable in general;
+# only this exact line is replaced by `:` before scanning, and `E` then names the engine.
+_ENGINE_FUNCTION = re.compile(
+    r'(?m)^[ \t]*E\(\)[ \t]*\{[ \t]*python3[ \t]+"[^"`(\n]*verify_engine\.py"'
+    r'[ \t]+"\$@";[ \t]*\}(?=[ \t]*(?:$|;|&&))')
 
 _OPERATORS = ("&&", "||", "|&", ";", "|", "&")
 _CWD_KEEPING_OPS = frozenset({"&&", ";", "\n", ""})
@@ -364,7 +371,7 @@ def parse_segments(command: str) -> Optional[tuple]:
     """Top-level simple commands of `command`, or None when unparseable."""
     if not isinstance(command, str) or len(command) > MAX_COMMAND_CHARS:
         return None
-    scanner = _Scanner(command)
+    scanner = _Scanner(_ENGINE_FUNCTION.sub(":", command))
     try:
         scanner.scan(nested=False)
     except (Unparseable, IndexError, StopIteration):
@@ -429,9 +436,9 @@ def _engine_script(word: Word) -> bool:
 
 
 def _engine_invocation(words: tuple, cwd: Optional[str]) -> Optional[Invocation]:
-    """`python3 <...>/verify_engine.py pr register`, or `$E pr register`.
+    """`python3 <...>/verify_engine.py pr register`, or `E pr register` / `$E pr register`.
 
-    A bare variable as the command name is accepted here; the hook then requires
+    The function name `E` or a bare variable as the command name is accepted here; the hook then requires
     the engine's own success output before it links anything.
     """
     index = 0
@@ -441,7 +448,8 @@ def _engine_invocation(words: tuple, cwd: Optional[str]) -> Optional[Invocation]
             index += 1
         if index >= len(words) or not _engine_script(words[index]):
             return None
-    elif not (_engine_script(words[0]) or (words[0].dynamic and not words[0].text)):
+    elif not (_engine_script(words[0]) or (words[0].dynamic and not words[0].text)
+              or (words[0].text == "E" and not words[0].dynamic)):
         return None
     rest = words[index + 1:]
     if len(rest) >= 2 and not rest[0].dynamic and not rest[1].dynamic \

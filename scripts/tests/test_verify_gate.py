@@ -714,14 +714,15 @@ REGISTERED_JSON = {"stdout": '{"result": "registered", "entry": {}}', "stderr": 
 
 
 def skill_register_commands() -> tuple:
-    """`E=...` from verify-change/SKILL.md and `$E pr register ...` from
+    """`E() {...}` from verify-change/SKILL.md and `E pr register ...` from
     pr-evidence-comment/SKILL.md, taken from the files as written."""
     import re as _re
     change = (REPO_ROOT / "verify-change" / "SKILL.md").read_text(encoding="utf-8")
     evidence = (REPO_ROOT / "pr-evidence-comment" / "SKILL.md").read_text(encoding="utf-8")
-    define = _re.search(r'^E="[^"\n]*verify_engine\.py"$', change, _re.M).group(0)
-    register = _re.search(r"`(\$E pr register [^`]*)`", evidence).group(1)
-    expanded = register.replace("$E", define[len('E="'):-1], 1)
+    define = _re.search(r'^E\(\) \{ python3 "[^"\n]*verify_engine\.py" "\$@"; \}$', change, _re.M).group(0)
+    register = _re.search(r"`(E pr register [^`]*)`", evidence).group(1)
+    path = _re.search(r'python3 "([^"]*)"', define).group(1)
+    expanded = register.replace("E", f'python3 "{path}"', 1)
     return define, register, expanded
 
 
@@ -757,13 +758,17 @@ class ReviewFixTest(GateCase):
         self.ui_commit()
         self.register_pr()
         cases = ((f"{define}\n{register}", REGISTERED_JSON), (expanded, REGISTERED_TEXT),
-                 (register, REGISTERED_TEXT))
+                 (register, REGISTERED_TEXT), (f"{define}; {register}", REGISTERED_TEXT),
+                 (f"${register}", REGISTERED_TEXT))  # `$E ...` from older skill copies
         for index, (command, response) in enumerate(cases):
             with self.subTest(command=command):
                 session = f"skill-{index}"
                 self.post(session, command, response, env=gate_env("observe", "ui_acceptance"))
                 self.assertEqual(vr.read_session(session)["links"][0]["pr"], 42)
                 self.assert_stop_blocked(self.stop(session, ENF_UI), "no-receipt")
+        other = 'E() { rm -rf "$1"; }'
+        self.post("other-function", f"{other}\n{register}", REGISTERED_TEXT, env=ENF_UI)
+        self.assertIsNone(vr.read_session("other-function"))
         self.post("no-output", register, {"stdout": "", "stderr": ""}, env=ENF_UI)
         self.assertIsNone(vr.read_session("no-output"))
 

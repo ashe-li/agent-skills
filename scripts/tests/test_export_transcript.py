@@ -144,6 +144,10 @@ class Redaction(unittest.TestCase):
         samples = (
             f"psql --password {v}", f"cli --token '{v}'", f'["--token", "{v}"]', f"curl -u admin:{v} https://h",
             f"redis://:{v}@h", f"Authorization: token {v}", f"Cookie: session={v}; a=b",
+            f'Cookie: session="{v}"; a=b', f'Cookie: a=b; s="{v}"', f"curl -H 'Cookie: s=\"{v}\"' https://h",
+            json.dumps({"password": f'ab"{v}'}), json.dumps(json.dumps({"password": f'ab"{v}'})),
+            json.dumps(["--token", f'ab"{v}']), json.dumps({"name": "DB_PASSWORD", "value": f'ab"{v}'}),
+            f'cli --token "ab\\"{v}"', f'curl -u "admin:ab\\"{v}" https://h', f'"password": "ab\\"{v}',
             json.dumps({"name": "DB_PASSWORD", "value": v}), json.dumps(json.dumps({"name": "DB_PASSWORD", "value": v})),
             f"PASSPHRASE={v}", f"private_key={v}", f"DB_PWD={v}", "PASS" + f'WORD="Abcdefgh1;{v}"', "PASS" + f'WORD="Ab1,{v}"',
             "glsa" + f"_{v}{v}", "npm" + f"_{v}{v}", "hf" + f"_{v}{v}", "GOC" + f"SPX-{v}{v}",
@@ -160,7 +164,7 @@ class Redaction(unittest.TestCase):
                 self.assertEqual(mod.redact(text), text)
 
     def test_long_word_does_not_stall(self):
-        for unit in ("a-", "token", "\\", '"', " ", " -u "):
+        for unit in ("a-", "eyJ-", "token", 'token="', 'cookie="', "\\", '"', " ", " -u "):
             with self.subTest(unit):
                 started = time.monotonic()
                 mod.redact(unit * (40_000 // len(unit)))

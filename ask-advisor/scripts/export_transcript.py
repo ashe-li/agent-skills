@@ -65,7 +65,7 @@ SECRET_RES = (
     re.compile(r"\bxox[a-z]-[A-Za-z0-9-]{10,}"),
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     re.compile(r"\bAIza[A-Za-z0-9_-]{30,}"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{8,4096}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?"),
 )
 BEARER_RE = re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{16,}")
 URL_CRED_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,20}://[^\s:/@]*):[^\s/@]+@")
@@ -76,21 +76,29 @@ SENSITIVE = (
 )
 SECRET_NAME_RE = re.compile(SENSITIVE, re.IGNORECASE)
 QUOTE = r"\\{0,8}[\"']"  # 工具結果常是 JSON 字串，引號前面會有跳脫字元
-# 每一條的第 1 組是要保留的前綴，後面整段換成 REDACTED；引號內的值要遮到收尾引號，不能停在逗號或分號
-PAIR_RES = (
-    re.compile(
-        rf"(?i)((?<![\w-]){SENSITIVE}(?:{QUOTE})?\s*[:=]\s*(?P<q>{QUOTE}))(?:(?!(?P=q))[^\n])+(?=(?P=q))"
-    ),
-    re.compile(rf"(?i)((?<![\w-]){SENSITIVE}(?:{QUOTE})?\s*[:=]\s*(?:{QUOTE})?)[^\s\"',;}}\\]{{8,}}"),
-    re.compile(rf"(?i)((?<![\w-])--?{SENSITIVE}\s+(?P<q>{QUOTE}))(?:(?!(?P=q))[^\n])+(?=(?P=q))"),
-    re.compile(rf"(?i)((?<![\w-])--?{SENSITIVE}\s+)[^\s\"'\\-][^\s\"'\\]{{5,}}"),
-    re.compile(rf"(?i)({QUOTE}--?{SENSITIVE}{QUOTE}\s*,\s*{QUOTE})[^\"'\\]+"),
-    re.compile(
-        rf"(?i)((?:name|key){QUOTE}\s*:\s*{QUOTE}{SENSITIVE}{QUOTE}\s*,\s*{QUOTE}value{QUOTE}\s*:\s*{QUOTE})"
-        r"[^\"'\\]+"
-    ),
-    re.compile(rf"(?i)(\s(?:-u|--user)[ =](?:{QUOTE})?[^\s:\"'\\]+:)[^\s\"'\\]+"),
-    re.compile(rf"(?i)(\b(?:authorization|(?:set-)?cookie)(?:{QUOTE})?\s*[:=]\s*(?:{QUOTE})?)[^\r\n\"'\\\u3000-\u9fff\uff00-\uffef]{{4,}}"),
+# 引號內的值遮到收尾引號，沒有收尾就遮到行尾；反斜線比開頭引號多的是值裡面的引號，不是收尾
+OPEN = r"(?P<b>\\{0,8})(?P<c>[\"'])"
+BODY = r"(?:(?P=b)\\{1,8}[\"']|(?!(?P=b)(?P=c))[^\n])+"
+ASSIGN = rf"(?<![\w-]){SENSITIVE}(?:{QUOTE})?\s*[:=]\s*"
+FLAG = rf"(?<![\w-])--?{SENSITIVE}\s+"
+USER_FLAG = r"\s(?:-u|--user)[ =]"
+HEADER = rf"\b(?:authorization|(?:set-)?cookie)(?:{QUOTE})?\s*[:=]\s*"
+# 每一條的第 1 組是要保留的前綴，後面整段換成 REDACTED
+PAIR_RES = tuple(
+    re.compile(rf"(?i)({prefix}){value}")
+    for prefix, value in (
+        (ASSIGN + OPEN, BODY),
+        (rf"{ASSIGN}(?:{QUOTE})?", r"[^\s\"',;}\\]{8,}"),
+        (FLAG + OPEN, BODY),
+        (FLAG, r"[^\s\"'\\-][^\s\"'\\]{5,}"),
+        (rf"{QUOTE}--?{SENSITIVE}{QUOTE}\s*,\s*{OPEN}", BODY),
+        (rf"(?:name|key){QUOTE}\s*:\s*{QUOTE}{SENSITIVE}{QUOTE}\s*,\s*{QUOTE}value{QUOTE}\s*:\s*{OPEN}", BODY),
+        (rf"{USER_FLAG}{OPEN}[^\s:\"'\\]+:", BODY),
+        (rf"{USER_FLAG}[^\s:\"'\\]+:", r"[^\s\"'\\]+"),
+        (HEADER + OPEN, BODY),
+        # 標頭整行遮掉，包含 name="值" 這種帶引號的片段；遇到中文就停，那是一般敘述
+        (HEADER, rf"(?!\s)(?:={OPEN}(?:{BODY})?(?:(?P=b)(?P=c))?|[^\r\n\"'\\\u3000-\u9fff\uff00-\uffef])+"),
+    )
 )
 
 

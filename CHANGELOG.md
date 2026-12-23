@@ -7,6 +7,11 @@
 ### Added
 - **`/ask-advisor` 與 `agents/advisor.md`：接替 Claude Code 將停用的內建 advisor**：內建版在訂閱與 Console 帳號 2027-01-05 關閉。新 skill 把目前 session 匯出成精簡逐字稿，交給唯讀顧問（預設 Fable）在動手前需求不明確或卡關時判斷方向。逐字稿會區分使用者訊息與自動通知、以樣式遮蔽疑似憑證、先給通常約 3 萬字的短版，完整版另存供顧問搜尋。與內建版的差別：不含 thinking、長輸出會截斷，但顧問能自己讀檔查證。測試：`scripts/tests/test_export_transcript.py`。
 
+### Fixed
+- **`/verify-change` 的引擎呼叫在 zsh 找不到指令**：原本把 `python3 <路徑>` 存進變數 `E` 再用 `$E status` 呼叫，zsh 不對變數拆字，整串會被當成檔名。改成 shell function `E()`，`/pr`、`/pr-evidence-comment` 的引用一起改；gate hook 的指令掃描器認得這一行定義與 `E pr register`，舊的 `$E` 寫法照樣認得。
+- **`/hotfix-fix` 不再一律要求本機跑 type-check、lint**：使用者或 repo 有本機資源規則時以它為準，沒有才在本機全跑。
+- **`/hotfix-fix` 的交辦內容只展開一次**：原本同一段內容在 skill 裡展開三次。
+
 ## [v3.11.0] - 2026-12-22
 
 ### Added

@@ -473,7 +473,7 @@ echo '{"prompt":"幫我實作這個 plan","cwd":"/path/to/normal/repo"}' \
 
 - `git push`：另外把推上去的 head 寫進註冊表的最新推送 head。一般寫法取被推送 branch 本機 ref 當下的 head；`<src>:<branch>`（例如從 detached HEAD 推 `HEAD:feat/x`）取 `<src>` 在該 repo 解析出的 SHA，記在目的 branch 名下；目的 branch 已知但 `<src>` 解析不出來時，把推送未解析的標記記在該 branch。只推 tag 與刪除遠端 branch 不記錄、不關聯。`--all`、`--mirror` 對註冊表有條目或本 session 已關聯的每個 branch 以本機 ref 記錄，不新增關聯。只有真的判斷不了推送目標時才把整個 repo 標為推送未解析：參數含解析不出的變數、不認得的選項、目錄解析不出來、目的是 `refs/` 下其他位置。推的是目前 branch 或 `HEAD` 類來源、而同一則指令在 push 之後又有 `git checkout` 或 `git switch` 時，hook 在整則指令跑完後讀到的 branch 可能已不是被推的那個：這時不關聯、不打任何標記，只在決策紀錄寫一筆 `push-unresolved`。push 之後接 `commit`、`reset`、`stash`、`log` 等不換 branch 的指令照常記錄；push 之前的 checkout（`git checkout feat && git push`）也照常記錄。詳見第 2 節的表。
 - `gh pr create`：另外在決策紀錄寫一筆 `link` 事件，把 session、repo、branch 接上 PR 號（從輸出中的 `/pull/<數字>` 取得）。帶 `--help`、`-h`、`--dry-run` 的不算建立 PR，不記錄。
-- `verify_engine.py pr register`：包含 skill 裡的寫法 `$E pr register --repo . --from-gh`（`E` 在同一則指令內定義，或根本沒定義），以及 `python3 ${AGENT_SKILLS_HOME:-...}/scripts/verify_engine.py pr register ...`。只在工具輸出含引擎的註冊成功字樣時才關聯（JSON 模式的 `"result": "registered"`，或文字模式以 `registered <branch>: pr=<n> state=<s>` 開頭的一行）；輸出被丟掉（`> /dev/null`、`| tail -0`）就不會關聯。只做驗收、沒有 push 的 session 靠這一步進入檢查，所以這一步的輸出要留在工具結果裡。
+- `verify_engine.py pr register`：包含 skill 裡的寫法 `E pr register --repo . --from-gh`（`E` 是 skill 給的那一行 shell function，定義在同一則指令內，或不在指令裡）、舊版的 `$E pr register ...`，以及 `python3 ${AGENT_SKILLS_HOME:-...}/scripts/verify_engine.py pr register ...`。只在工具輸出含引擎的註冊成功字樣時才關聯（JSON 模式的 `"result": "registered"`，或文字模式以 `registered <branch>: pr=<n> state=<s>` 開頭的一行）；輸出被丟掉（`> /dev/null`、`| tail -0`）就不會關聯。只做驗收、沒有 push 的 session 靠這一步進入檢查，所以這一步的輸出要留在工具結果裡。
 
 `gh pr create` 成功（有 PR 號）或 `pr register` 成功，但目標 repo 或 branch 解析不出來時（目錄或 `--repo`、`--branch`、`--head` 的值含解析不出的變數），不關聯，改寫一筆 `link` 事件：`branch` 為 null、reason code `link-unresolved`、`pr` 填拿得到的號碼。量測看得到「這個 session 建了或註冊了一個沒被追蹤的 PR」。
 
@@ -504,7 +504,7 @@ hook 自己寫了一個保守的指令掃描器（`scripts/verify_gate_cmd.py`�
 - 命令替換與 subshell 內：`URL=$(gh pr create --fill)`、`` echo `gh pr create` ``、`... || (gh pr create)`、`(cd x && git push)`
 - `git push`、`git push -u origin HEAD`、`git -C <路徑> push origin <branch>`、`git -c k=v --no-pager push ...`
 - `cd <路徑> && gh pr create`（`cd` 之後以 `&&`、`;`、換行接續的指令都視為在該目錄執行；`command cd`、`builtin cd` 同樣算 `cd`）。`cd` 的目標目錄不存在時：以 `&&` 接續的段落不會執行，不算；以 `;` 或換行接續的會在原目錄執行，判不準，記 `cwd-unresolved`。`cd` 出現在關鍵字之後或複合指令裡（`if …; then cd X && gh pr create; fi`、`{ cd X && …; }`、`for …; do cd X …`）時不採用：作用範圍不模擬，之後所有段落的目錄一律算解析不出來，記 `cwd-unresolved`、不擋
-- `python3 scripts/verify_engine.py pr register --from-gh`、`E="python3 .../verify_engine.py"` 之後的 `$E pr register ...`、只有尾段是字面的 `python3 ${...}/scripts/verify_engine.py pr register ...`
+- `python3 scripts/verify_engine.py pr register --from-gh`、`E() { python3 ".../verify_engine.py" "$@"; }` 之後的 `E pr register ...`、`E="python3 .../verify_engine.py"` 之後的 `$E pr register ...`、只有尾段是字面的 `python3 ${...}/scripts/verify_engine.py pr register ...`
 
 明確不算的寫法（放行，不留紀錄）：
 
@@ -745,7 +745,7 @@ EOF
 - 沒有寫 refspec 的 `git push` 一律當成推目前 branch 到同名 branch。若設了 `push.default=upstream` 且 upstream 名稱不同、或設了 `remote.<名稱>.push`，實際推的目的與 hook 記錄的不同。
 - push 的 branch 判斷不了時只標記推送未解析，不會建立 session 關聯；該 branch 若從未以其他方式關聯，Stop 不會檢查它。
 - worktree 被移除後，該 PR 不再被擋，只留 `receipts-unavailable` 紀錄：receipt 隨 worktree 一起消失，gate 分不出驗過與否。要保留檢查，就在移除前完成驗證，或從另一個 worktree 重跑 `receipt ci --from-gh`。
-- `pr register`（含 `$E pr register`）只在輸出含引擎的註冊成功字樣時才關聯；輸出被丟掉、截斷或導向檔案時不會關聯。
+- `pr register`（含 `E pr register`、`$E pr register`）只在輸出含引擎的註冊成功字樣時才關聯；輸出被丟掉、截斷或導向檔案時不會關聯。
 - 目標 repo 或 branch 解析不出來的 `gh pr create` 與 `pr register` 只寫 `link-unresolved`，Stop 不會檢查那個 PR。
 - 指令失敗時 Claude Code 是否仍觸發 PostToolUse 依版本而定；沒觸發時那次推送不會被記錄。
 - hook payload 的欄位（`session_id`、`cwd`、`tool_input.command`、`tool_response`、`stop_hook_active`）取不到時一律不擋。其中 PostToolUse 缺 `tool_response` 時照常判斷、照常關聯、不打標記，只記一筆 `payload-no-tool-response`；這些欄位的形狀還沒有在真實 session 驗證過，安裝後先用這筆紀錄核對。

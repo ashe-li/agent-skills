@@ -5,9 +5,11 @@
 ## [Unreleased]
 
 ### Added
+- **`scripts/cloud-setup.sh` 與 `docs/cloud-setup.md`：雲端工作階段共用同一份 agent-skills**：雲端讀不到本機的 `~/.claude/skills/`，先前只能把技能複製進各個 repo。腳本 clone 整個 repo 並把技能與資安規則 symlink 進 `~/.claude/`，引擎 `scripts/` 也一起到位（`npx skills add` 的快照沒有）。已有的同名檔案一律保留，失敗只印 WARN 並以 0 結束，避免 session 起不來。測試：`scripts/tests/test_cloud_setup.py`。
 - **`/ask-advisor` 與 `agents/advisor.md`：接替 Claude Code 將停用的內建 advisor**：內建版在訂閱與 Console 帳號 2027-01-05 關閉。新 skill 把目前 session 匯出成精簡逐字稿，交給唯讀顧問（預設 Fable）在動手前需求不明確或卡關時判斷方向。逐字稿會區分使用者訊息與自動通知、以樣式遮蔽疑似憑證、先給通常約 3 萬字的短版，完整版另存供顧問搜尋。與內建版的差別：不含 thinking、長輸出會截斷，但顧問能自己讀檔查證。測試：`scripts/tests/test_export_transcript.py`。
 
 ### Fixed
+- **`/verify-change` 沒有 profile 時不再只有「type-check、lint、測試」一句話**：雲端或沒設知識庫時，改成從 repo 自己的 CI workflow 與 `package.json` 推出檢查清單，重的檢查交給 CI，逐項回報 PASS、FAIL 或沒跑。
 - **`/verify-change` 的引擎呼叫在 zsh 找不到指令**：原本把 `python3 <路徑>` 存進變數 `E` 再用 `$E status` 呼叫，zsh 不對變數拆字，整串會被當成檔名。改成 shell function `E()`，`/pr`、`/pr-evidence-comment` 的引用一起改；gate hook 的指令掃描器認得這一行定義與 `E pr register`，舊的 `$E` 寫法照樣認得。
 - **`/hotfix-fix` 不再一律要求本機跑 type-check、lint**：使用者或 repo 有本機資源規則時以它為準，沒有才在本機全跑。
 - **`/hotfix-fix` 的交辦內容只展開一次**：原本同一段內容在 skill 裡展開三次。

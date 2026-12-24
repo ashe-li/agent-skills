@@ -53,6 +53,10 @@ done
 
 </details>
 
+## 雲端工作階段（cloud session）
+
+雲端讀不到你電腦上的 `~/.claude/skills/`。把 `scripts/cloud-setup.sh` 設進雲端環境的 Setup script，每個 repo 就能共用這一份，不必把技能複製進各個 repo。步驟、限制與確認方式見 [`docs/cloud-setup.md`](docs/cloud-setup.md)。
+
 ## 知識來源設定
 
 agent-skills 只放引擎與流程；驗證 profile、checklist、既往 RCA 等知識放在你自己的知識庫，不進本 repo。要讓相關步驟讀得到，擇一設定知識庫根目錄：
@@ -544,7 +548,7 @@ UI / 文案 PR mark ready-for-review、merge、production deploy 之前的最後
 - **做什麼**：`checks` 在最終 HEAD 跑 profile 宣告的快檢並寫快檢 receipt；`select` 依 diff 挑出該驗的 checklist 項目與命中原因；另有驗收 receipt、CI receipt、PR 註冊表（`pr register`）、漏接回寫候選（`candidate`）與空 profile 產生器（`init-profile`）
 - **何時用**：開 PR 前要驗證變更；想知道快檢是否跑過最終 HEAD；`/pr`、`/pr-evidence-comment`、`/figma-verify` 偵測到 profile 時會串接進來
 - **需要什麼**：`python3` 與 repo checkout 裡的 `scripts/`（只用 `npx skills` 安裝的快照沒有 `scripts/`）、已設定的知識來源（見「知識來源設定」）、知識來源 `verification/` 下對得上該 repo 的 profile
-- **降級**：沒設定知識來源或沒有對應 profile，只跑通用步驟並印一行說明，不報錯；腳本不存在就退回手動流程（type-check、lint、相關測試、`/pr` 的 CI 收集檢查），回報註明「無 receipt，手動驗證」
+- **降級**：沒設定知識來源或沒有對應 profile，從 repo 自己的 CI 與 `package.json` 推出檢查清單並印一行說明，不報錯；腳本不存在就用同一套手動流程，加上 `/pr` 的 CI 收集檢查，回報註明「無 receipt，手動驗證」
 - **強制力**：引擎、receipt 有效性判定是腳本，機械化；UI 驗收員的限制只是提示（見「Agents 目錄」）；三個 gate hook 預設關閉（見「驗證 gate hook」）
 
 </details>

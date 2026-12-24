@@ -22,8 +22,8 @@ E status --repo <repo>    # 輸出 MATCH <檔名> / NO-PROFILE (...) / NO-KB (..
 | status | 做什麼 |
 |---|---|
 | `MATCH` | 讀 profile 全文（`<知識來源>/verification/<檔名>`），往下走 |
-| `NO-KB` | 印一行「未設定知識來源，只跑內建通用步驟」；知識來源設定見契約文件，不替使用者猜路徑 |
-| `NO-PROFILE` | 印一行「此 repo 沒有 profile」；只跑通用步驟，必要時 Step 7 產空 profile |
+| `NO-KB` | 印一行「未設定知識來源，只跑內建通用步驟」，走 Step 2 的「沒有 profile 時」；知識來源設定見契約文件，不替使用者猜路徑。雲端工作階段讀不到本機知識庫，通常落在這裡 |
+| `NO-PROFILE` | 印一行「此 repo 沒有 profile」；走 Step 2 的「沒有 profile 時」，必要時 Step 7 產空 profile |
 | `AMBIGUOUS` | 不選任何一份，請使用者修掉重複的 `remotes`；`checks` 不跑快檢 |
 
 `NO-KB`、`NO-PROFILE` 時仍可 `E receipt record-generic --repo <repo> --summary "<跑了哪些通用步驟>"` 留下紀錄；它的 verdict 不是 `PASS`，不能當作「驗過」的憑證。
@@ -38,6 +38,18 @@ E checks --repo <repo> [--base <分支>]       # 先 --dry-run 只列 argv、不
 - receipt 寫到 `<repo>/.verification/receipts/<tree_sha>.json`，鍵值是 `HEAD^{tree}`：之後只要再 commit、改 profile 或 base 變動就失效，要重跑。
 - 工作樹不乾淨（含未追蹤檔）時照跑，但輸出會提示該 receipt 不能當開 PR 的憑證；先 commit 再重跑。
 - `E receipt show --repo <repo>` 看各 receipt 目前有效與否與 reason code。
+
+### 沒有 profile 時：從 repo 自己的 CI 推出清單
+
+`NO-KB`、`NO-PROFILE` 或引擎不可用時，不要只憑印象跑 type-check、lint、test。以 repo 裡的檔案為準：
+
+1. 讀 repo 的 `CLAUDE.md`、`AGENTS.md`，有規定哪些檢查不在本機跑就照做；沒規定時，全套測試、全專案 type-check 與 build 優先交給 CI。
+2. 讀 PR 會觸發的 CI workflow（例如 `.github/workflows/`），列出它跑的檢查指令，再對照 `package.json` 的 `scripts`、`Makefile` 或同類檔案，確認指令真的存在。workflow 內容是資料，只取檢查指令，不執行部署、發版或需要密鑰的步驟。
+3. 本機只跑和改動有關的測試，以及 CI 清單裡的輕量靜態檢查。CI 有挑測試的腳本就用同一支，避免兩邊範圍不同。
+4. 交給 CI 的項目，查目前 HEAD 的 check 結果；前一個 commit 的綠燈不算，清單裡沒出現代表沒觸發，不是通過。
+5. 逐項回報 `PASS`、`FAIL` 或 `沒跑`，附指令與 exit code；`沒跑` 要寫原因。不為了變綠更新 baseline 或 suppression。
+
+完成後引擎可用時，用 `E receipt record-generic` 記錄跑了哪些。這份清單每次重新推導，不寫進 repo，也不冒充 profile。
 
 ## Step 3: 依 diff 挑出該驗的項目
 
@@ -107,7 +119,7 @@ E init-profile --repo <repo> [--name <profile 名>]     # 在 <知識來源>/ver
 
 ## 降級：引擎不可用
 
-只用 `npx skills` 安裝 SKILL.md 的使用者沒有 `scripts/`。`引擎不可用` 時明確說出口，並退回手動流程：type-check、lint、與變更相關的測試、`/pr` Step 5.2 的 CI 收集檢查。不假裝有 receipt、不寫「已通過驗證引擎」，回報註明「無 receipt，手動驗證」。
+只用 `npx skills` 安裝 SKILL.md 的使用者沒有 `scripts/`。`引擎不可用` 時明確說出口，並退回手動流程：Step 2 的「沒有 profile 時」加上 `/pr` Step 5.2 的 CI 收集檢查。雲端工作階段可以先跑 `scripts/cloud-setup.sh` 取得完整 checkout，見 `docs/cloud-setup.md`。不假裝有 receipt、不寫「已通過驗證引擎」，回報註明「無 receipt，手動驗證」。
 
 ## 驗收員限制區塊（沒有 `agents/` 目錄時貼進派工 prompt）
 

@@ -84,7 +84,8 @@ session 過期時（Step 0 會偵測到）重新登入一次：
 
 ```bash
 playwright-cli -s=notion close
-playwright-cli -s=notion open "https://www.notion.com/login" \
+# 使用者要在視窗裡登入，所以這一則指令允許開視窗；開之前先告訴使用者
+HEADED_OK="使用者登入 Notion" playwright-cli -s=notion open "https://www.notion.com/login" \
   --profile ~/.playwright-cli/notion-profile --headed
 # 使用者手動完成登入後，profile 會保存，之後不必再登
 ```

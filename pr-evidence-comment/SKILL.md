@@ -62,10 +62,12 @@ C 開頭（登入態）的項目在派工當下就要排好帳號與取數路徑
 檔名 = `<編號>-<kebab-描述>.png`，與 Step 1 的清單一一對應。開拍前記下該 PR branch 的 head：`git rev-parse <PR branch>`（不是目前 checkout 的 `HEAD`；Step 5 寫驗收 receipt 前要比對）。
 
 ```bash
-agent-browser open <url> --headed     # headless 起過的 session 要先 close 再重開才會套用
+agent-browser open <url>              # 預設無畫面，不搶使用者的焦點
 agent-browser snapshot -i             # 互動元素清單（~3.5K token）
 agent-browser screenshot <path>
 ```
+
+「headed 驗收」指的是用真實瀏覽器看畫面，不是一定要開視窗。整批截圖共用同一個瀏覽器，拍完 `agent-browser close` 關掉自己開的 session。問題只在有畫面模式才重現時，先問使用者；同意後才用 `HEADED_OK="<理由>" agent-browser open <url> --headed`（無畫面起過的 session 要先 close 再重開才會套用）。
 
 ### 已知會卡住的三種元素
 
@@ -146,12 +148,13 @@ curl -s --max-time 3 http://127.0.0.1:9222/json/version   # 有回 JSON 就跳�
 沒有才啟動：
 
 ```bash
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+open -g -na "Google Chrome" --args \
   --user-data-dir="$HOME/.agent-chrome-profile" \
   --remote-debugging-port=9222 --no-first-run \
-  "https://github.com/login?return_to=<PR路徑>" &
+  "https://github.com/login?return_to=<PR路徑>"
 ```
 
+- `open -g` 要求 macOS 在背景開啟，不把視窗帶到前景；需要登入時請使用者自己切過去
 - 使用者在這個視窗**人工登入一次**；profile 持久化，之後免重登
 - ⚠️ **Chrome 136+ 禁止對「預設 profile」開 CDP** —— `--user-data-dir` 指到獨立目錄是必要的，不是可選
 - 接既有的 Chrome 時：另開分頁做事、不要把視窗帶到前景、做完只關自己開的分頁，**不要結束 Chrome 行程**。結束前景 app 會讓 macOS 把前景交給別的 app，同一台機器上其他 session 的 headed 驗收會被打斷，使用者的鍵盤焦點也會被搶走

@@ -66,6 +66,10 @@ agent-skills 只放引擎與流程；驗證 profile、checklist、既往 RCA 等
 
 兩者都沒設定、或指向不存在的目錄時，用到知識庫的步驟降級（印一行說明、只跑通用步驟），不會報錯。目錄結構、解析順序與降級矩陣見 [`docs/knowledge-source-contract.md`](docs/knowledge-source-contract.md)；解析的參考實作是 `scripts/kb_source.py`。
 
+## 瀏覽器視窗攔截（選用，macOS）
+
+`python3 scripts/headed_guard/install.py` 安裝後，agent 在 Mac 上開自動化瀏覽器視窗的指令會被擋下，Playwright 腳本改成無畫面執行，避免搶走鍵盤焦點。放行方式、移除與限制見 [`docs/hooks-setup.md`](docs/hooks-setup.md) 第六篇。
+
 ## 驗證 gate hook（選用）
 
 `scripts/hooks/verify-gate.sh` 提供三個 gate（`pre_pr`、`ui_acceptance`、`ci_evidence`），預設全部關閉，不安裝就沒有任何影響。建議先開 observe：只在本機決策紀錄追加一行，不攔任何動作，不算防護；量到數字之後才逐一決定是否升 enforce，只有 enforce 才會擋。gate 防的是遺漏，不防蓄意偽造。安裝、模式與已知盲點見 [`docs/hooks-setup.md`](docs/hooks-setup.md) 第四篇。

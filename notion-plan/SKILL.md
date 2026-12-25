@@ -37,8 +37,9 @@ argument-hint: <Notion URL> [--read-only]
 ```bash
 # 先關閉現有 session（避免衝突）
 playwright-cli -s=notion close
+# 使用者要在視窗裡登入，所以這一則指令允許開視窗；開之前先告訴使用者
 # 以 headed 模式開啟登入頁面（notion.com 為新主網域，notion.so 會轉址至此）
-playwright-cli -s=notion open "https://www.notion.com/login" --profile ~/.playwright-cli/notion-profile --headed
+HEADED_OK="使用者登入 Notion" playwright-cli -s=notion open "https://www.notion.com/login" --profile ~/.playwright-cli/notion-profile --headed
 ```
 
 開啟後提示使用者：「已開啟瀏覽器，請登入 Notion。完成後告訴我。」

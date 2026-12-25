@@ -6,6 +6,7 @@
 
 ### Added
 - **`scripts/cloud-setup.sh` 與 `docs/cloud-setup.md`：雲端工作階段共用同一份 agent-skills**：雲端讀不到本機的 `~/.claude/skills/`，先前只能把技能複製進各個 repo。腳本 clone 整個 repo 並把技能與資安規則 symlink 進 `~/.claude/`，引擎 `scripts/` 也一起到位（`npx skills add` 的快照沒有）。已有的同名檔案一律保留，失敗只印 WARN 並以 0 結束，避免 session 起不來。測試：`scripts/tests/test_cloud_setup.py`。
+- **`/ask`：用提問視窗向使用者確認事情**：不帶參數時整理目前對話裡還沒裁決的事項，帶對話裡已在談的主題時只問該主題，帶還沒談過的任務時做開工前需求訪談並產出需求摘要。題目寫法收成固定規則：每題自帶脈絡、區分誰執行時寫「Claude Code」與「使用者」、建議選項查過風險才標、三項以上決策或議題先前沒在對話裡出現過時先列清單。出題前先把查得到的事實與有證據能判的選擇濾掉，只問取捨看使用者偏好的事；不可逆、對外、動到別人東西的一律問。只有 `SKILL.md`，沒有腳本與 hook。
 - **`/ask-advisor` 與 `agents/advisor.md`：接替 Claude Code 將停用的內建 advisor**：內建版在訂閱與 Console 帳號 2027-01-05 關閉。新 skill 把目前 session 匯出成精簡逐字稿，交給唯讀顧問（預設 Fable）在動手前需求不明確或卡關時判斷方向。逐字稿會區分使用者訊息與自動通知、以樣式遮蔽疑似憑證、先給通常約 3 萬字的短版，完整版另存供顧問搜尋。與內建版的差別：不含 thinking、長輸出會截斷，但顧問能自己讀檔查證。測試：`scripts/tests/test_export_transcript.py`。
 
 ### Fixed

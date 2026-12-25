@@ -93,6 +93,9 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 /handoff                   # 產出跨 context 接手 prompt（適用 compact 前/換機器/開新 session）
 /blast-radius              # 改共用元件前，找出安全所依賴的那一個事實並實跑證明
 /ask-advisor               # 請更強的模型讀過整段對話後給方向建議
+/ask                       # 整理對話裡還沒裁決的事，用提問視窗逐題問使用者
+/ask <主題>                 # 對話裡已在談的主題：只問跟它有關的待決事項
+/ask <任務描述>             # 還沒談過的任務：開工前需求訪談，先看現況，分輪問清楚，整理成需求摘要
 /plan-run <plan.md>        # 依 plan DAG 推進實作（Stop hook 每輪注入下一步）
 /dispatch-loop             # 逐 step 派工 + 抽查驗收 + token 預算的委派迴圈
 /figma-verify              # Figma vs local 對齊表 + ship gate
@@ -121,6 +124,7 @@ scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的�
 | [`/handoff`](#handoff--跨-context-接手-prompt) | 萃取對話脈絡，產出可貼到新 context/compact 後的自包含 prompt |
 | [`/blast-radius`](#blast-radius--改動會在別處弄壞什麼) | 改共用元件或 shared API 前，找出安全所依賴的那一個事實並實跑證明（證據 5 級） |
 | [`/ask-advisor`](#ask-advisor--請更強的模型看過整段對話) | 動手前需求不明確或卡關時，把 session 逐字稿交給唯讀顧問判斷方向；接替內建 advisor |
+| [`/ask`](#ask--用提問視窗把事情問清楚) | 用提問視窗問使用者：不帶參數整理待決事項，帶已在談的主題只問該主題，帶還沒談過的任務做開工前需求訪談並產出需求摘要 |
 | [`/rca`](#rca--四路平行-rca--對抗式彙整) | 告警（Sentry／Grafana／CI）→ 四路唯讀平行調查 → 用新證據裁決矛盾 → 根因＋falsifier＋修復 PR 草稿 |
 | [`/alert-triage`](#alert-triage--firing-alert-live-data-rca--分類) | firing Grafana/Loki alert → live-data RCA → 分類 benign vs real；real 才開 guardrail PR，report 沉澱到 KB |
 | [`/hotfix-fix`](#hotfix-fix--內容交給-subagent-實作--上線分支-pr-掛-preview--preview-驗收) | 指令後面的內容原文交給 subagent 拆任務實作 → 上線分支 PR 掛 preview → fresh-context 驗收員在 preview 逐項檢查並貼回 PR，不 merge |
@@ -380,6 +384,25 @@ Worktree 生命週期管理。統一存放至 `~/Documents/<repo>-<name>`。
 **觸發語句範例：**
 - 「問一下顧問」「請顧問看一下」
 - 「第二意見」「這個方向對嗎」
+
+</details>
+
+### `/ask` — 用提問視窗把事情問清楚
+
+把該由使用者決定的事集中成 AskUserQuestion 提問視窗。不帶參數時整理目前對話裡還沒裁決的事項；帶一個對話裡已在談的主題時只問跟它有關的事項；帶一件還沒談過的任務時做開工前需求訪談，問完產出需求摘要。模型可自動觸發。
+
+<details>
+<summary>Features</summary>
+
+- 題目寫法：每題自帶脈絡（視窗可能蓋住前文）、區分誰執行時寫「Claude Code」與「使用者」、建議選項查過風險才標、三項以上決策或議題先前沒在對話裡出現過時先在內文列清單
+- 出題前先分類：查得到的事實先查、有證據能判的自己決定並回報理由，只有取捨看使用者偏好的才問；不可逆、對外、動到別人東西的一律問
+- 待決事項：依相依順序分輪，一輪最多四題；沒有要問的就不開視窗
+- 需求訪談：先讀相關檔案再出題，最多三輪，產出含「已決定」與「仍是假設」的需求摘要；需要實作計畫時交給 `/design`
+- 在 subagent 裡不開視窗，改回報給主對話；非互動環境或工具不存在時寫成編號清單
+
+**觸發語句範例：**
+- 「用提問視窗問我」「有什麼要我決定的」
+- 「先訪談我」「把需求問清楚再做」
 
 </details>
 
@@ -667,6 +690,7 @@ python ~/Documents/skills-ecosystem-eval/src/learn_eval_bridge.py <skill>.md --m
 ├─ PR 驗收要留證據附圖 → /pr-evidence-comment
 ├─ 改共用元件／shared API 前 → /blast-radius
 ├─ 方向要第二意見 ───→ /ask-advisor
+├─ 有事要使用者裁決／需求要先問清楚 → /ask
 ├─ Plan 要收尾 ─────→ /plan-archive
 ├─ 需要 worktree ───→ /worktree create <name>
 ├─ Worktree 要清理 ─→ /worktree cleanup

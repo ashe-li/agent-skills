@@ -1,6 +1,6 @@
 # Hook 設定
 
-本 repo 有五組一次性安裝的 hook，彼此獨立，可只裝其中一部分：
+本 repo 有六組一次性安裝的 hook，彼此獨立，可只裝其中一部分：
 
 | 章節 | Hook 類型 | 做什麼 | 搭配 |
 |------|-----------|--------|------|
@@ -9,6 +9,7 @@
 | [三](#三情境型-rules-的觸發式安裝userpromptsubmit) | `UserPromptSubmit` | 命中情境時注入規則重點，取代常駐 rule | `rules/` |
 | [四](#四驗證-gate-hookpretooluseposttoolusestop) | `PreToolUse`、`PostToolUse`、`Stop` | 開 PR 前要有快檢 receipt；結束前本 session 動過的 PR 要有驗收與 CI receipt | `/verify-change`、`/pr` |
 | [五](#五空轉保護-hookposttoolusestop) | `PostToolUse`、`Stop` | `/goal` 或 Stop hook 自動續推卻只重跑同一個檢查時，用 `"continue": false` 停下 | `/plan-run`、`/goal` |
+| [六](#六瀏覽器視窗攔截pretooluse-與-node-preload) | `PreToolUse`、`env.NODE_OPTIONS` | 在 Mac 上擋下會開出自動化瀏覽器視窗的指令，並把 Playwright 腳本改成無畫面 | `/pr-evidence-comment`、`headed-verifier` |
 
 ---
 
@@ -807,3 +808,46 @@ rm -f ~/.claude/idle-loop-guard/probe.json
 
 第二個指令應印出 `"continue": false`。搭配的行為規則見知識庫 rules「/goal 迴圈碰到需人核准的 step 就要停，不可空轉」。
 
+---
+
+# 六、瀏覽器視窗攔截（PreToolUse 與 node preload）
+
+多個 session 同時做瀏覽器驗收時，每個新視窗都可能搶走使用者的鍵盤焦點。這一組分兩層，只在 macOS 生效：
+
+| 層 | 檔案 | 抓什麼 | 動作 |
+|---|---|---|---|
+| Bash 指令 | `scripts/headed_guard/headed_browser_guard.py` | `agent-browser`／`playwright-cli --headed`、`playwright test --headed`／`--ui`／`--debug`、`playwright open`／`codegen`、帶自動化參數啟動的 Chrome、用 `open` 開 Chrome for Testing | 擋下，並列出替代做法 |
+| node 程式 | `scripts/headed_guard/pw-guard.cjs` | 腳本或測試設定裡的 `headless: false`；node 程式另外啟動的自動化 Chrome | Playwright 改成無畫面後照常執行；另外啟動的 Chrome 丟出錯誤 |
+
+放行的情況：接 `--cdp`、以 `~/.agent-chrome-profile` 啟動共用的 9222 Chrome、把一般網址交給使用者自己的 Chrome。使用者同意開視窗時，在那一則指令前加 `HEADED_OK="<理由>"`，經過 Bash hook 的會記在 `~/.claude/headed-guard/allowed.jsonl`。
+
+## 1. 安裝
+
+```bash
+python3 scripts/headed_guard/install.py
+```
+
+腳本把檔案複製到 `~/.claude/headed-guard/`，備份 `~/.claude/settings.json` 後追加一個 `PreToolUse` hook，並在 `env.NODE_OPTIONS` 後面加上 `--require`；既有的 hook 與 `NODE_OPTIONS` 內容保留。`env.NODE_OPTIONS` 會套用到 Claude Code 執行的每個 node 程式，不影響一般終端機。重跑不會重複追加；repo 更新後要重跑一次才會用到新版。已開著的 session 要重開。
+
+先移除 `~/.claude/headed-guard/` 會讓 node 因為找不到 `--require` 的檔案而無法啟動，所以移除一律用第 3 節的指令。
+
+## 2. 驗證
+
+```bash
+python3 scripts/headed_guard/install.py --check
+```
+
+再開一個新 session，請它執行 `agent-browser open https://example.com --headed`，應該被擋下。
+
+## 3. 移除
+
+```bash
+python3 scripts/headed_guard/install.py --uninstall
+```
+
+## 4. 已知限制
+
+- hook 出錯或逾時會放行，不擋住 session。它防的是習慣性開視窗，不防刻意繞過。
+- Playwright MCP 由 MCP server 啟動瀏覽器，兩層都涵蓋不到，要在該 server 的參數加 `--headless`。
+- Python 版 Playwright 腳本不經過 node preload 的啟動函式，涵蓋不到。
+- 測試在 Linux 上以 `HEADED_GUARD_FORCE=1` 執行，尚未在 macOS 的真實 session 驗證。

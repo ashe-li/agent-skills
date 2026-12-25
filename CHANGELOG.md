@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Added
+- **`scripts/headed_guard/`：在 Mac 上擋下會搶焦點的自動化瀏覽器視窗**：多個 session 同時做瀏覽器驗收時會一直開新視窗，使用者沒辦法同時用電腦。分兩層：PreToolUse hook 擋下 `--headed` 這類指令並列出替代做法；node preload 把 Playwright 腳本與測試設定裡的 `headless: false` 改成無畫面。使用者同意開視窗時用 `HEADED_OK="<理由>"` 放行單一指令。`install.py` 可安裝、檢查、移除，既有設定保留。尚未在 macOS 的真實 session 驗證。安裝見 `docs/hooks-setup.md` 第六篇。測試：`scripts/tests/test_headed_guard.py`。
+
+### Changed
+- **瀏覽器驗收預設改成無畫面**：`agents/headed-verifier.md` 新增「瀏覽器啟動」與三個回報欄位（啟動次數、是否開過視窗、是否已關閉）；`/pr-evidence-comment` Step 2 拿掉 `--headed`，Step 4 改用 `open -g` 啟動共用 Chrome；`/verify-change` 的驗收員限制區塊加上同樣規則。`/notion-plan`、`/notion-report` 的人工登入步驟仍會開視窗，已標上 `HEADED_OK`。
+
 ## [v3.12.0] - 2026-12-25
 
 ### Added

@@ -230,6 +230,17 @@ class NodePreload(unittest.TestCase):
         self.assertEqual(self.launch(options="{headless:true}"), {"headless": True})
         self.assertEqual(self.launch(HEADED_OK="看畫面"), {"headless": False})
 
+    def test_playwright_mcp_browser_start_becomes_headless(self):
+        # Playwright MCP bundles its own Playwright, so only the spawn is visible.
+        chrome = self.dir / "Google Chrome"
+        chrome.write_text('#!/bin/sh\necho "$@"\n')
+        chrome.chmod(0o755)
+        body = ("const cp=require('child_process');console.log(cp.spawnSync(" + json.dumps(str(chrome))
+                + ",['--remote-debugging-pipe','--user-data-dir=/tmp/ms-playwright-mcp/p'%s]).stdout+'')")
+        self.assertIn("--headless=new", self.node(body % ""))
+        self.assertEqual(self.node(body % ",'--headless'").count("--headless"), 1)
+        self.assertNotIn("--headless", self.node(body % "", HEADED_OK="看畫面"))
+
     def test_automation_chrome_spawn_is_refused_and_others_run(self):
         spawn = "const cp=require('child_process');"
         out = self.node(spawn + "cp.spawnSync('open',['-g','-n','-a','Google Chrome for Testing'])")

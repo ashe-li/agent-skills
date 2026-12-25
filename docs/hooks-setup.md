@@ -817,7 +817,7 @@ rm -f ~/.claude/idle-loop-guard/probe.json
 | 層 | 檔案 | 抓什麼 | 動作 |
 |---|---|---|---|
 | Bash 指令 | `scripts/headed_guard/headed_browser_guard.py` | `agent-browser`／`playwright-cli --headed`、`playwright test --headed`／`--ui`／`--debug`、`playwright open`／`codegen`、帶自動化參數啟動的 Chrome、用 `open` 開 Chrome for Testing | 擋下，並列出替代做法 |
-| node 程式 | `scripts/headed_guard/pw-guard.cjs` | 腳本或測試設定裡的 `headless: false`；node 程式另外啟動的自動化 Chrome | Playwright 改成無畫面後照常執行；另外啟動的 Chrome 丟出錯誤 |
+| node 程式 | `scripts/headed_guard/pw-guard.cjs` | 腳本或測試設定裡的 `headless: false`；Playwright MCP；node 程式另外啟動的自動化 Chrome | Playwright 改成無畫面後照常執行；另外啟動的 Chrome 丟出錯誤 |
 
 放行的情況：接 `--cdp`、以 `~/.agent-chrome-profile` 啟動共用的 9222 Chrome、把一般網址交給使用者自己的 Chrome。使用者同意開視窗時，在那一則指令前加 `HEADED_OK="<理由>"`，經過 Bash hook 的會記在 `~/.claude/headed-guard/allowed.jsonl`。
 
@@ -848,6 +848,6 @@ python3 scripts/headed_guard/install.py --uninstall
 ## 4. 已知限制
 
 - hook 出錯或逾時會放行，不擋住 session。它防的是習慣性開視窗，不防刻意繞過。
-- Playwright MCP 由 MCP server 啟動瀏覽器，兩層都涵蓋不到，要在該 server 的參數加 `--headless`。
+- 用 node 執行的 MCP server 也會載入第二層：Playwright MCP 改成無畫面；chrome-devtools-mcp 預設開視窗，會被擋下並回報原因，要在它的參數加 `--headless`。需要看畫面的 server，在它的 `env` 設 `HEADED_OK`。遠端或不是 node 寫的 MCP server 涵蓋不到。
 - Python 版 Playwright 腳本不經過 node preload 的啟動函式，涵蓋不到。
-- 測試在 Linux 上以 `HEADED_GUARD_FORCE=1` 執行，尚未在 macOS 的真實 session 驗證。
+- 在 Linux 上以 `HEADED_GUARD_FORCE=1` 用真的 Claude Code 與 Playwright 驗過，尚未在 macOS 驗證。

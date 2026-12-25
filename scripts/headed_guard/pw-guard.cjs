@@ -77,11 +77,20 @@ function opensAutomationChrome(file, args) {
   const app = (cut < 0 ? list : list.slice(0, cut)).join(' ');
   if (!(name === 'open' ? chrome.test(app) : chrome.test(name))) return false;
   if (/--headless/.test(all)) return false;
-  // Playwright's own spawn: its launch options were already decided above.
-  if (/playwright_\w*dev_profile/.test(all)) return false;
   if (/\/\.agent-chrome-profile\/?(\s|$)/.test(all) && /--remote-debugging-port=9222(\s|$)/.test(all)) return false;
   return (name === 'open' && /chromium|chrome for testing/i.test(app))
     || /--remote-debugging-(port|pipe)|--user-data-dir/.test(all);
+}
+
+// Playwright MCP bundles its own copy of Playwright, so patchPlaywright never
+// sees it. Its browser start still passes here, with Playwright's own profile.
+function headlessPlaywrightArgs(file, args) {
+  if (!Array.isArray(args) || !/chrom|msedge/i.test(String(file).split('/').pop())) return null;
+  const all = args.join(' ');
+  if (!all.includes('--remote-debugging-pipe') || /--headless/.test(all)) return null;
+  if (!/playwright|ms-playwright/.test(all)) return null;
+  say('已把有畫面的啟動改成 headless；要開視窗需使用者同意並設 HEADED_OK="<理由>"');
+  return ['--headless=new', '--hide-scrollbars', '--mute-audio', ...args];
 }
 
 function patchChildProcess() {
@@ -90,6 +99,7 @@ function patchChildProcess() {
     const original = cp[method];
     cp[method] = function (file, args, ...rest) {
       let blocked = false;
+      try { args = headlessPlaywrightArgs(file, args) || args; } catch {}
       try { blocked = opensAutomationChrome(file, args); } catch {}
       if (blocked) {
         throw new Error('[pw-guard] 已擋下：腳本啟動有畫面的自動化 Chrome。改用 headless，或接既有的 9222；'

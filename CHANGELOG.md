@@ -4,10 +4,15 @@
 
 ## [Unreleased]
 
+## [v3.12.0] - 2026-12-25
+
 ### Added
 - **`scripts/cloud-setup.sh` 與 `docs/cloud-setup.md`：雲端工作階段共用同一份 agent-skills**：雲端讀不到本機的 `~/.claude/skills/`，先前只能把技能複製進各個 repo。腳本 clone 整個 repo 並把技能與資安規則 symlink 進 `~/.claude/`，引擎 `scripts/` 也一起到位（`npx skills add` 的快照沒有）。已有的同名檔案一律保留，失敗只印 WARN 並以 0 結束，避免 session 起不來。測試：`scripts/tests/test_cloud_setup.py`。
 - **`/ask`：用提問視窗向使用者確認事情**：不帶參數時整理目前對話裡還沒裁決的事項，帶對話裡已在談的主題時只問該主題，帶還沒談過的任務時做開工前需求訪談並產出需求摘要。題目寫法收成固定規則：每題自帶脈絡、區分誰執行時寫「Claude Code」與「使用者」、建議選項查過風險才標、三項以上決策或議題先前沒在對話裡出現過時先列清單。出題前先把查得到的事實與有證據能判的選擇濾掉，只問取捨看使用者偏好的事；不可逆、對外、動到別人東西的一律問。只有 `SKILL.md`，沒有腳本與 hook。
 - **`/ask-advisor` 與 `agents/advisor.md`：接替 Claude Code 將停用的內建 advisor**：內建版在訂閱與 Console 帳號 2027-01-05 關閉。新 skill 把目前 session 匯出成精簡逐字稿，交給唯讀顧問（預設 Fable）在動手前需求不明確或卡關時判斷方向。逐字稿會區分使用者訊息與自動通知、以樣式遮蔽疑似憑證、先給通常約 3 萬字的短版，完整版另存供顧問搜尋。與內建版的差別：不含 thinking、長輸出會截斷，但顧問能自己讀檔查證。測試：`scripts/tests/test_export_transcript.py`。
+
+### Changed
+- **`/update`、`dispatch-loop`、`/rca`：寫進知識庫的新筆記要帶權限欄位**：知識庫裡有 `tools/kb_scope_suggest.py` 時，新筆記的 frontmatter 要帶 `kb-scope` 與 `kb-scope-by: auto`，預設 `work`。工具的 `suggested` 是下限；不得標 `open`，也不得把既有筆記的等級調寬；`personal` 與 `sealed` 另加 `connector: deny`；併入、改寫或覆蓋既有頁時，目標頁取較嚴的等級。`/update` 的 learned skill frontmatter 範本一律多這兩個欄位。
 
 ### Fixed
 - **`/verify-change` 沒有 profile 時不再只有「type-check、lint、測試」一句話**：雲端或沒設知識庫時，改成從 repo 自己的 CI workflow 與 `package.json` 推出檢查清單，重的檢查交給 CI，逐項回報 PASS、FAIL 或沒跑。
@@ -827,7 +832,8 @@ Notion 已將主網域遷至 `notion.com` 並新增 `app.notion.com/p/...` 連�
 - `/assist`: 萬用助手，智慧路由至最佳 agent pipeline
 
 <!-- 版本比較連結（Keep a Changelog 慣例）；補歷史版本連結時比照下方格式沿用即可 -->
-[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.11.0...HEAD
+[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.12.0...HEAD
+[v3.12.0]: https://github.com/ashe-li/agent-skills/compare/v3.11.0...v3.12.0
 [v3.11.0]: https://github.com/ashe-li/agent-skills/compare/v3.10.1...v3.11.0
 [v3.10.1]: https://github.com/ashe-li/agent-skills/compare/v3.10.0...v3.10.1
 [v3.10.0]: https://github.com/ashe-li/agent-skills/compare/v3.9.0...v3.10.0

@@ -28,7 +28,7 @@ redundancy-peers: [plan-run]
 4. **抽查回報**（不信任自報）：檔案存在 `ls`、關鍵內容 `grep`、`git log` 比對、測試**親跑**一次；抽查過才 `complete`，疑點退回或補驗
 5. **判斷要不要 complete**：抽查過關就往下走第 6 步；不過關 `plan_runner.py fail <plan> <step> --reason=...`，退回派工或補驗
 6. **回收前 KB gate**：agent 回報收畢，回收前依序完成兩件事，順序固定不可反過來：
-   (a) **教訓**寫進知識來源（解析 `KB_HOME` 見 `docs/knowledge-source-contract.md`）：`$KB_HOME/_pending/` 存在就寫 session 檔，教訓成熟的落 `$KB_HOME/wiki/learned/`（存在才寫），否則印一行「未設定知識來源，教訓降級為寫進 state 的 `--summary`」並繼續；
+   (a) **教訓**寫進知識來源（解析 `KB_HOME` 見 `docs/knowledge-source-contract.md`）：`$KB_HOME/_pending/` 存在就寫 session 檔，教訓成熟的落 `$KB_HOME/wiki/learned/`（存在才寫；`$KB_HOME/tools/kb_scope_suggest.py` 存在時，新筆記要帶 `kb-scope`、`kb-scope-by: auto`，預設 `work`。`kb_scope_suggest.py` 的 `suggested` 是下限（含明確的封鎖訊號）；個人類關鍵字只列在 `candidates`、不直接決定等級，對照 `_meta/schema.md`「新筆記怎麼標」自己判斷，拿不準就標較嚴的，工具沒命中也照同一判準看一次，都不符合才是 `work`。不得標 `open`，也不得把既有筆記的等級調寬。`personal` 與 `sealed` 另加 `connector: deny`，讓連接器一律不提供。併入、改寫或覆蓋既有頁時看內容往哪裡流：併入的內容比目標頁嚴，目標頁要跟著改成較嚴的等級（`personal`／`sealed` 加 `connector: deny`），較嚴的內容不能寫進較寬的頁；來源有 `connector: deny` 時目標頁也要加，覆蓋既有頁時保留它原有的 `connector`；目標頁是 `kb-scope-by: human` 且得跟著變時停下來問使用者，不要併。），否則印一行「未設定知識來源，教訓降級為寫進 state 的 `--summary`」並繼續；
    (b) **摘要**用 `plan_runner.py complete <plan> <step> --summary="..." --evidence=<路徑> ...` 寫進 state——這一個指令同時完成記錄與標記完成，寫法見下方「摘要撰寫指引」
 
 ### 摘要撰寫指引

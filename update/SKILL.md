@@ -131,8 +131,12 @@ name: <kebab-case-slug>
 description: "<適用場景一句話>"
 user-invocable: false
 origin: auto-extracted
+kb-scope: work
+kb-scope-by: auto
 ---
 ```
+
+**權限欄位**（寫進有 `tools/kb_scope_suggest.py` 的知識庫時，Step 3 與 Step 4 的每一篇新筆記都適用）：frontmatter 必須有 `kb-scope` 與 `kb-scope-by: auto`，預設 `work`。寫完跑 `python3 <知識庫>/tools/kb_scope_suggest.py <路徑>`。`kb_scope_suggest.py` 的 `suggested` 是下限（含明確的封鎖訊號）；個人類關鍵字只列在 `candidates`、不直接決定等級，對照 `_meta/schema.md`「新筆記怎麼標」自己判斷，拿不準就標較嚴的，工具沒命中也照同一判準看一次，都不符合才是 `work`。不得標 `open`，也不得把既有筆記的等級調寬。`personal` 與 `sealed` 另加 `connector: deny`，讓連接器一律不提供。併入、改寫或覆蓋既有頁時看內容往哪裡流：併入的內容比目標頁嚴，目標頁要跟著改成較嚴的等級（`personal`／`sealed` 加 `connector: deny`），較嚴的內容不能寫進較寬的頁；來源有 `connector: deny` 時目標頁也要加，覆蓋既有頁時保留它原有的 `connector`；目標頁是 `kb-scope-by: human` 且得跟著變時停下來問使用者，不要併。
 
 **品質評估（inline 5 維度評分，至少 3 分才保存）：**
 

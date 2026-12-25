@@ -827,7 +827,7 @@ rm -f ~/.claude/idle-loop-guard/probe.json
 python3 scripts/headed_guard/install.py
 ```
 
-腳本把檔案複製到 `~/.claude/headed-guard/`，備份 `~/.claude/settings.json` 後追加一個 `PreToolUse` hook，並在 `env.NODE_OPTIONS` 後面加上 `--require`；既有的 hook 與 `NODE_OPTIONS` 內容保留。`env.NODE_OPTIONS` 會套用到 Claude Code 執行的每個 node 程式，不影響一般終端機。重跑不會重複追加；repo 更新後要重跑一次才會用到新版。已開著的 session 要重開。
+腳本把檔案複製到 `~/.claude/headed-guard/`，備份 `~/.claude/settings.json` 後追加一個 `PreToolUse` hook，並在 `env.NODE_OPTIONS` 後面加上 `--require`；既有的 hook 與 `NODE_OPTIONS` 內容保留。`env.NODE_OPTIONS` 會套用到 Claude Code 執行的每個 node 程式，不影響一般終端機。重跑不會重複追加；repo 更新後要重跑一次才會用到新版。已開著的 session 會直接套用，不必重開（Claude Code 2.1.358 實測）；安裝前就在執行的 node 程式不會中途載入 preload，例如 Playwright MCP，要重新啟動它。
 
 先移除 `~/.claude/headed-guard/` 會讓 node 因為找不到 `--require` 的檔案而無法啟動，所以移除一律用第 3 節的指令。
 
@@ -837,7 +837,7 @@ python3 scripts/headed_guard/install.py
 python3 scripts/headed_guard/install.py --check
 ```
 
-再開一個新 session，請它執行 `agent-browser open https://example.com --headed`，應該被擋下。
+再請任一個 session 用 Bash 工具執行 `true || playwright test --headed`，應該被擋下。這一行就算沒被擋也不會開瀏覽器。
 
 ## 3. 移除
 
@@ -850,4 +850,4 @@ python3 scripts/headed_guard/install.py --uninstall
 - hook 出錯或逾時會放行，不擋住 session。它防的是習慣性開視窗，不防刻意繞過。
 - 用 node 執行的 MCP server 也會載入第二層：Playwright MCP 改成無畫面；chrome-devtools-mcp 預設開視窗，會被擋下並回報原因，要在它的參數加 `--headless`。需要看畫面的 server，在它的 `env` 設 `HEADED_OK`。遠端或不是 node 寫的 MCP server 涵蓋不到。
 - Python 版 Playwright 腳本不經過 node preload 的啟動函式，涵蓋不到。
-- 在 Linux 上以 `HEADED_GUARD_FORCE=1` 用真的 Claude Code 與 Playwright 驗過，尚未在 macOS 驗證。
+- 在 Linux 上以 `HEADED_GUARD_FORCE=1` 用真的 Claude Code 與 Playwright 驗過。macOS 26.6.2 上驗過 Bash hook 擋下指令，以及 Playwright 1.63.0 腳本以 `headless: false` 啟動 Chromium 時改成無畫面；Playwright MCP、chrome-devtools-mcp、Firefox 與 WebKit 尚未在 macOS 驗證。

@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [v3.13.0] - 2026-12-26
+
 ### Added
 - **`scripts/headed_guard/`：在 Mac 上擋下會搶焦點的自動化瀏覽器視窗**：多個 session 同時做瀏覽器驗收時會一直開新視窗，使用者沒辦法同時用電腦。分兩層：PreToolUse hook 擋下 `--headed` 這類指令並列出替代做法；node preload 把 Playwright 腳本、測試設定與 Playwright MCP 的有畫面啟動改成無畫面，並擋下 node 程式另外啟動的自動化 Chrome（含 chrome-devtools-mcp 的預設模式）。使用者同意開視窗時用 `HEADED_OK="<理由>"` 放行單一指令。`install.py` 可安裝、檢查、移除，既有設定保留。安裝後已開著的 session 也會套用，不必重開；安裝前就在執行的 node 程式（例如 Playwright MCP）要重新啟動。在 Linux 上驗過；macOS 上驗過 Bash hook 與 Playwright 腳本啟動 Chromium，其餘尚未驗證，例如 MCP server、Firefox 與 WebKit。安裝見 `docs/hooks-setup.md` 第六篇。測試：`scripts/tests/test_headed_guard.py`。
 
@@ -838,7 +840,8 @@ Notion 已將主網域遷至 `notion.com` 並新增 `app.notion.com/p/...` 連�
 - `/assist`: 萬用助手，智慧路由至最佳 agent pipeline
 
 <!-- 版本比較連結（Keep a Changelog 慣例）；補歷史版本連結時比照下方格式沿用即可 -->
-[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.12.0...HEAD
+[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.13.0...HEAD
+[v3.13.0]: https://github.com/ashe-li/agent-skills/compare/v3.12.0...v3.13.0
 [v3.12.0]: https://github.com/ashe-li/agent-skills/compare/v3.11.0...v3.12.0
 [v3.11.0]: https://github.com/ashe-li/agent-skills/compare/v3.10.1...v3.11.0
 [v3.10.1]: https://github.com/ashe-li/agent-skills/compare/v3.10.0...v3.10.1

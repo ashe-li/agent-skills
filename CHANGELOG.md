@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### Added
+- **`scripts/worktree-cleanup.sh --evidence-dir <絕對路徑>`**：先把最上層的 `.verification/` 複製到 `<絕對路徑>/<worktree 目錄名>/`，逐檔比對一致後才移除 worktree。複製失敗、比對不符、目的地已有不同內容、證據或目的地牽涉到 symlink 時，都保留該 worktree；備份位置在任何 linked worktree 內時，整個中止、不移除任何東西。dry-run 帶這個旗標只影響判定，不會複製。
+
+### Fixed
+- **`scripts/worktree-cleanup.sh` 不再無聲刪掉被 gitignore 的驗收證據**：`git worktree remove` 會連 ignored 檔案一起刪，而腳本用來判斷「乾淨」的 `git status --porcelain` 看不到它們。2026-12-27 一次全機清理判定可移除的 55 個 worktree 裡，有 10 個的 `.verification/` 放著主 repo 沒有的檔案。現在有這類檔案的 worktree 預設標 `skip-evidence` 並保留，列出最多 5 個檔名；子目錄裡的 `.verification/` 也查得到，但不支援自動備份，一律保留；`node_modules`、`.next`、`.venv` 裡面不查。`.env.local` 等其他 ignored 檔案仍不檢查。測試：`scripts/tests/test_worktree_cleanup.py`。
+
 ## [v3.13.0] - 2026-12-26
 
 ### Added

@@ -92,6 +92,7 @@ agent-skills 只放引擎與流程；驗證 profile、checklist、既往 RCA 等
 scripts/worktree-cleanup.sh                 # 跨 repo 批次盤點，dry-run（預設）
 scripts/worktree-cleanup.sh --fetch --apply # 跨 repo 實際清理（只刪目錄、不刪 branch）
 scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的路徑
+scripts/worktree-cleanup.sh --fetch --apply --evidence-dir <絕對路徑> # 先備份 .verification/、比對一致才移除
 /plan-archive              # 歸檔已完成的 plan
 /evidence-check <技術決策>     # 四維度獨立證據查驗（single-shot）
 /handoff                   # 產出跨 context 接手 prompt（適用 compact 前/換機器/開新 session）

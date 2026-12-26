@@ -26,6 +26,15 @@
 # 判定為 remove 的路徑只警告、不動。不帶 --only 行為不變（全部判定為 remove 的都刪）。
 # 來源：worktree-cleanup-apply-rejudges-so-diff-against-approved-dryrun-set.md
 #
+# --evidence-dir 的用途：`git worktree remove` 會連被 gitignore 的檔案一起刪，而 status --porcelain
+# 看不到它們。.verification/ 放的是驗收證據，2026-12-27 盤點時有 10 個「可移除」的 worktree
+# 裡有主 repo 沒有的證據檔。所以有這類檔案的 worktree 預設標 skip-evidence、不移除；帶
+#   worktree-cleanup.sh --fetch --apply --evidence-dir <絕對路徑>
+# 時，先把 .verification/ 複製到 <絕對路徑>/<worktree 目錄名>/，逐檔比對一致後才移除，
+# 複製或比對失敗就保留該 worktree。dry-run 帶這個旗標只影響判定，不會複製。只備份最上層的
+# .verification/；其他位置（例如 apps/web/.verification/）有證據、或證據裡有 symlink 時一律保留，
+# 要手動處理。例外：node_modules、.git、.next、.venv 裡面不查，那裡的 .verification 會被一起刪掉。
+#
 # 硬規則（違反過會出事，不要改）：
 #   1. 只移除 worktree 目錄，永遠不刪 branch。2026-08-04 全機 sweep 誤清了一個含未推送
 #      commit 的 worktree，救回來全靠 branch ref 還在（`git worktree remove` 不刪 branch）。
@@ -49,6 +58,7 @@ set -euo pipefail
 
 ROOT="${HOME}/Documents"
 APPLY=0; DO_FETCH=0; DO_DU=0; KILL_BLOCKERS=0
+EVIDENCE_DIR=""   # --evidence-dir：空值＝有證據檔的 worktree 一律不移除
 ONLY_LIST=""   # --only 累積的路徑，換行分隔（路徑可含空白，所以不用空白分隔）
 
 # 算 rev-list 要列舉所有可能的 base：base 不是 master/main 的 repo 存在（trends-app 用 dev-v2）。
@@ -68,6 +78,12 @@ while [ $# -gt 0 ]; do
     --only)
       [ -n "${2:-}" ] || { echo "--only 需要一個 worktree 路徑" >&2; exit 1; }
       ONLY_LIST="${ONLY_LIST}${2}"$'\n'; shift ;;
+    --evidence-dir)
+      case "${2:-}" in
+        */../*|*/..) echo "--evidence-dir 不接受含 .. 的路徑" >&2; exit 1 ;;
+        /*) EVIDENCE_DIR="${2%/}"; shift ;;
+        *) echo "--evidence-dir 需要一個絕對路徑" >&2; exit 1 ;;
+      esac ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; exit 0 ;;
     *) echo "未知參數：$1" >&2; exit 1 ;;
   esac
@@ -109,6 +125,68 @@ blockers_for() {
       "$wt"|"$wt"/*) ps -o pid=,etime=,command= -p "$pid" 2>/dev/null | sed 's/^ *//' || true ;;
     esac
   done < "$TMP/cwd.tsv"
+}
+
+# ── 證據檔：.verification/ 裡被 gitignore 的檔案 ─────────────────────────────────
+# 用 find 找出每個 .verification（任何深度，跳過 node_modules 這類可重建的大目錄），再由 git 判斷
+# 裡面哪些檔案被 ignore。不用 `ls-files --directory`：上層目錄本身被 ignore 時會收合成一行，
+# 裡面的 .verification 就看不到。
+# 查詢失敗多回一行 "?"，當成有證據處理（只往保守方向偏）。
+evidence_files() {
+  local wt="$1"
+  find "$wt" \( -name node_modules -o -name .git -o -name .next -o -name .venv \) -prune \
+    -o -name .verification -prune \
+    -exec git --literal-pathspecs -C "$wt" -c core.quotePath=false \
+      ls-files --others --ignored --exclude-standard -- {} + 2>/dev/null || echo "?"
+}
+
+# --evidence-dir 只會備份最上層的 .verification/ 目錄。清單裡有其他位置、.verification 本身是檔案
+# 或 symlink（內容可能在 worktree 別處，會一起消失）、或 "?"，就不能自動移除。
+evidence_unsupported() {
+  [ -n "$1" ] && printf '%s\n' "$1" | awk '!/^"?\.verification\// { bad = 1 } END { exit !bad }'
+}
+
+# 路徑（可以還不存在）是否落在任何一個 linked worktree 裡：在裡面回 0，確定不在才回 3。
+# 其他代碼（python 崩潰回 1、找不到回 127）都不能當成安全。要比對全部 worktree 而不是只比
+# 自己這個：備份放進另一個稍後才移除的 worktree，一樣會消失。逐層往上用 inode 比對
+# （samefile），不比字串：`/./`、大小寫不同、symlink 都騙不過。
+inside_any_worktree() {
+  python3 - "$1" "$TMP/worktrees.tsv" <<'PYEOF'
+import os, sys
+with open(sys.argv[2], encoding="utf-8", errors="surrogateescape") as f:
+    roots = [line.split("\t", 1)[0] for line in f if line.strip()]
+roots = [r for r in roots if os.path.exists(r)]
+p = os.path.realpath(sys.argv[1])
+while True:
+    if os.path.exists(p) and any(os.path.samefile(p, r) for r in roots):
+        sys.exit(0)
+    if os.path.dirname(p) == p:
+        sys.exit(3)
+    p = os.path.dirname(p)
+PYEOF
+}
+
+# 複製 .verification/ 並逐檔比對；回傳非 0 代表不可移除。目的地已存在時不覆寫，內容相同才算成功。
+backup_evidence() {
+  local wt="$1" dest links
+  dest="$EVIDENCE_DIR/$(basename "$wt")"
+  if evidence_unsupported "$(evidence_files "$wt")"; then
+    echo "  有最上層 .verification/ 目錄以外的證據，不支援自動備份：$wt" >&2; return 1
+  fi
+  # 有 symlink 就不自動處理：cp 只複製連結，指回 worktree 的（含相對路徑、經外部目錄轉一手的）
+  # 移除後才會斷，移除前的 diff 看不出來。
+  links=$(find "$wt/.verification" -type l 2>/dev/null) || return 1
+  [ -z "$links" ] || { echo "  證據裡有 symlink，不支援自動備份：$wt" >&2; return 1; }
+  # 目的地本身是 symlink 可能指回來源，diff 會通過但等於沒備份。
+  [ -L "$dest" ] && { echo "  證據目的地是 symlink：$dest" >&2; return 1; }
+  if [ ! -e "$dest" ]; then
+    mkdir -p "$EVIDENCE_DIR" && cp -Rp "$wt/.verification" "$dest" || return 1
+  fi
+  diff -rq "$wt/.verification" "$dest" >/dev/null 2>&1 || return 1
+  # 目的地是原本就有的目錄時，裡面可能是指回 worktree 的連結，diff 一樣會通過。
+  links=$(find "$dest" -type l 2>/dev/null) || return 1
+  [ -z "$links" ] || { echo "  備份裡有 symlink，不能當成已備份：$dest" >&2; return 1; }
+  echo "  證據已備份：$dest"
 }
 
 # ── 每個 repo 只跑一次 gh pr list，之後全部本地 join ──────────────────────────────
@@ -197,6 +275,9 @@ inspect_common() {
   dirty=""; [ -n "$st" ] && dirty="dirty"
   blockers=$(blockers_for "$wt")
   blocked=""; [ -n "$blockers" ] && blocked="blocked"
+  evidence=$(evidence_files "$wt")
+  evidence_flag=""
+  [ -n "$evidence" ] && evidence_flag="evidence=$(printf '%s\n' "$evidence" | wc -l | tr -d ' ')"
   size="-"
   [ "$DO_DU" -eq 1 ] && size=$(du -sh "$wt" 2>/dev/null | cut -f1 || echo "?")
   squash_fp=""; remote_refs=""; bases=""; pr_num="-"; pr_oid=""
@@ -279,8 +360,8 @@ inspect_detached() {
 
 report_row() {
   local flags
-  flags=$(printf '%s %s %s %s pr=%s last=%s size=%s' \
-          "$dirty" "$blocked" "$squash_fp" "$remote_refs" "$pr_num" "$last_commit" "$size" | tr -s ' ')
+  flags=$(printf '%s %s %s %s %s pr=%s last=%s size=%s' \
+          "$dirty" "$blocked" "$evidence_flag" "$squash_fp" "$remote_refs" "$pr_num" "$last_commit" "$size" | tr -s ' ')
   printf '%-13s %-9s %-56s %-34s %-6s %s\n' "$action" "$state" "$wt" "$branch" "$unpushed" "$flags"
   if [ "$action" = "skip-unpushed" ] && [ "$unpushed" != "?" ]; then
     echo "    不可刪的理由 —— 以下 commit 不在任何 base 上（最多列 5 筆）："
@@ -288,6 +369,15 @@ report_row() {
   fi
   if [ "$state" = "detached" ] && [ "$remote_refs" = "remote=0" ] && [ -z "$dirty" ]; then
     echo "    保留理由 —— detached HEAD 不在任何 remote branch 上（branch -r --contains = 0）"
+  fi
+  if [ "$action" = "skip-evidence" ]; then
+    echo "    不可刪的理由 —— .verification/ 有被 gitignore 的檔案，移除會一起刪掉（最多列 5 筆）；"
+    if evidence_unsupported "$evidence"; then
+      echo "    其中有最上層 .verification/ 目錄以外的證據（或查詢失敗），--evidence-dir 不支援，要手動備份："
+    else
+      echo "    加 --evidence-dir <絕對路徑> 會先備份並比對再移除："
+    fi
+    printf '%s\n' "$evidence" | awk 'NR <= 5 { print "      " $0 }'
   fi
   if [ -n "$blocked" ]; then
     echo "    佔用行程（etime 以天計＝某次 session 沒收乾淨的遺留）："
@@ -315,6 +405,15 @@ scan_processes
 discover_repos | list_worktrees > "$TMP/worktrees.tsv"
 : > "$TMP/orphan_repos.txt"
 
+# 開跑前就檢查，不合格整個中止：等到逐一移除時才查，前面移除掉的 worktree 已經比對不到。
+if [ -n "$EVIDENCE_DIR" ]; then
+  rc=0; inside_any_worktree "$EVIDENCE_DIR" || rc=$?
+  if [ "$rc" -ne 3 ]; then
+    echo "拒絕執行：--evidence-dir 在某個 worktree 內（或無法判斷），移除時備份會一起消失：$EVIDENCE_DIR" >&2
+    exit 1
+  fi
+fi
+
 # 只 fetch 真的有 linked worktree 的 repo；ROOT 下沒 worktree 的 repo 不必動。
 if [ "$DO_FETCH" -eq 1 ]; then
   cut -f2 "$TMP/worktrees.tsv" | sort -u | while IFS= read -r parent; do
@@ -337,6 +436,9 @@ while IFS=$'\t' read -r wt parent branch wstate <&3; do
   if [ "$branch" = "$DETACHED" ]; then inspect_detached; else inspect_branch; fi
   # locked 的 worktree `git worktree remove` 本來就會拒絕，先降級避免 apply 階段一排失敗。
   [ "$action" = "remove" ] && [ "$wstate" = "locked" ] && action="skip-locked"
+  if [ "$action" = "remove" ] && [ -n "$evidence" ]; then
+    if [ -z "$EVIDENCE_DIR" ] || evidence_unsupported "$evidence"; then action="skip-evidence"; fi
+  fi
   report_row
   if [ "$action" = "remove" ]; then
     n_remove=$((n_remove + 1))
@@ -412,6 +514,13 @@ while IFS=$'\t' read -r wt parent branch; do
     git -C "$parent" worktree prune || true
     echo "  [已不存在] $wt"
     continue
+  fi
+  # 盤點到移除之間可能又寫進新證據，所以這裡重查一次，不沿用盤點時的結果。
+  if [ -n "$(evidence_files "$wt")" ]; then
+    if [ -z "$EVIDENCE_DIR" ] || ! backup_evidence "$wt"; then
+      echo "  [失敗] $wt —— .verification/ 的證據沒有備份成功，保留不移除" >&2
+      failed=$((failed + 1)); continue
+    fi
   fi
   if git -C "$parent" worktree remove "$wt" 2>/dev/null; then
     echo "  [OK] $wt"

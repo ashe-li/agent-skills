@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -277,6 +278,137 @@ class ApplyTest(unittest.TestCase):
         self.assertIn("這次不是 remove", result.stderr)
         self.assertTrue(w.paths["det_pushed"].exists())
         self.assertTrue(w.paths["merged"].exists())
+
+
+class EvidenceTest(unittest.TestCase):
+    """.verification/ 被 gitignore，status 看不到，但 git worktree remove 會一起刪掉。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.world = World(Path(os.path.realpath(self._tmp.name)))
+        (self.world.repo / ".git" / "info" / "exclude").write_text(".verification/\n")
+        self.wt = self.world.paths["merged"]
+        self.proof = self.wt / ".verification" / "2026-12-27" / "證據 1.txt"
+        self.proof.parent.mkdir(parents=True)
+        self.proof.write_text("proof")
+        self.dest = self.world.base / "evidence"
+        self.copied = self.dest / self.wt.name / "2026-12-27" / "證據 1.txt"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def apply(self, *flags: str) -> subprocess.CompletedProcess:
+        result = self.world.run("--fetch", "--apply", *flags)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def test_dry_run_marks_skip_evidence_and_lists_file(self) -> None:
+        out = self.world.run().stdout
+        row = row_for(out, self.wt)
+        self.assertEqual(row[0], "skip-evidence")
+        self.assertIn("evidence=1", row)
+        self.assertIn("證據 1.txt", out)
+
+    def test_apply_without_evidence_dir_keeps_only_that_worktree(self) -> None:
+        self.apply()
+        self.assertEqual(self.proof.read_text(), "proof")
+        self.assertFalse(self.world.paths["det_pushed"].exists())
+
+    def test_dry_run_with_evidence_dir_does_not_copy(self) -> None:
+        out = self.world.run("--evidence-dir", str(self.dest)).stdout
+        self.assertEqual(row_for(out, self.wt)[0], "remove")
+        self.assertFalse(self.dest.exists())
+
+    def test_apply_with_evidence_dir_backs_up_then_removes(self) -> None:
+        self.apply("--evidence-dir", str(self.dest))
+        self.assertFalse(self.wt.exists())
+        self.assertEqual(self.copied.read_text(), "proof")
+
+    def test_existing_different_backup_is_not_overwritten(self) -> None:
+        self.copied.parent.mkdir(parents=True)
+        self.copied.write_text("older")
+        result = self.apply("--evidence-dir", str(self.dest))
+        self.assertIn("沒有備份成功", result.stderr)
+        self.assertEqual(self.proof.read_text(), "proof")
+        self.assertEqual(self.copied.read_text(), "older")
+
+    def test_symlinked_evidence_dir_is_kept(self) -> None:
+        # .verification 本身是連結、內容在 worktree 別處的 ignored 目錄：移除會一起消失。
+        (self.world.repo / ".git" / "info" / "exclude").write_text(".verification\ntmp/\n")
+        target = self.wt / "tmp" / "ev"
+        target.parent.mkdir()
+        shutil.move(str(self.wt / ".verification"), str(target))
+        (self.wt / ".verification").symlink_to("tmp/ev")
+        result = self.apply("--evidence-dir", str(self.dest))
+        self.assertEqual(row_for(result.stdout, self.wt)[0], "skip-evidence")
+        self.assertEqual(self.proof.read_text(), "proof")
+
+    def test_existing_backup_made_of_symlinks_is_refused(self) -> None:
+        self.copied.parent.mkdir(parents=True)
+        self.copied.symlink_to(self.proof)
+        self.assertIn("備份裡有 symlink", self.apply("--evidence-dir", str(self.dest)).stderr)
+        self.assertEqual(self.proof.read_text(), "proof")
+
+    def test_relative_or_dotdot_evidence_dir_is_rejected(self) -> None:
+        for bad in ("rel/path", f"{self.dest}/../x", f"{self.dest}/.."):
+            self.assertEqual(self.world.run("--evidence-dir", bad).returncode, 1, bad)
+
+    def assert_refused(self, dest: object) -> None:
+        """整個中止：不移除任何 worktree，也不建立目的地。"""
+        result = self.world.run("--fetch", "--apply", "--evidence-dir", str(dest))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("在某個 worktree 內（或無法判斷）", result.stderr)
+        self.assertEqual(self.proof.read_text(), "proof")
+        self.assertTrue(self.world.paths["det_pushed"].exists())
+
+    def test_destination_in_any_worktree_is_refused(self) -> None:
+        alias = self.world.base / "alias"
+        alias.symlink_to(self.wt)
+        for dest in (
+            self.wt / ".verification" / "backup",
+            f"{self.wt.parent}/./{self.wt.name}/bk",
+            alias / "bk",
+            self.world.paths["det_pushed"] / "bk",  # 別的 worktree 稍後也會被移除
+        ):
+            with self.subTest(dest=dest):
+                self.assert_refused(dest)
+
+    def test_crashed_location_check_is_not_treated_as_safe(self) -> None:
+        # python 崩潰的 exit code 是 1，不能被當成「不在 worktree 內」。只讓 `python3 -` 失敗。
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "python3"
+        stub.write_text(f'#!/bin/sh\n[ "$1" = "-" ] && exit 1\nexec "{sys.executable}" "$@"\n')
+        stub.chmod(0o755)
+        self.assert_refused(self.dest)
+
+    def test_destination_symlink_back_to_source_is_refused(self) -> None:
+        self.dest.mkdir()
+        (self.dest / self.wt.name).symlink_to(self.wt / ".verification")
+        self.assertIn("是 symlink", self.apply("--evidence-dir", str(self.dest)).stderr)
+        self.assertEqual(self.proof.read_text(), "proof")
+
+    def test_evidence_with_symlink_is_refused(self) -> None:
+        # 證據只是連結，實際內容在 .verification 外面的 ignored 目錄；相對與絕對路徑都要擋。
+        (self.world.repo / ".git" / "info" / "exclude").write_text(".verification/\ntmp/\n")
+        raw = self.wt / "tmp" / "raw.txt"
+        raw.parent.mkdir()
+        raw.write_text("raw")
+        link = self.proof.parent / "link.txt"
+        for target in (Path("../../tmp/raw.txt"), raw):
+            with self.subTest(target=target):
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+                self.assertEqual(link.read_text(), "raw")
+                self.assertIn("有 symlink", self.apply("--evidence-dir", str(self.dest)).stderr)
+                self.assertEqual(raw.read_text(), "raw")
+
+    def test_nested_evidence_is_kept_even_with_evidence_dir(self) -> None:
+        nested = self.wt / "apps" / "web" / ".verification" / "a.txt"
+        nested.parent.mkdir(parents=True)
+        nested.write_text("nested")
+        result = self.apply("--evidence-dir", str(self.dest))
+        self.assertEqual(row_for(result.stdout, self.wt)[0], "skip-evidence")
+        self.assertIn("apps/web/.verification", result.stdout)
+        self.assertEqual(nested.read_text(), "nested")
 
 
 if __name__ == "__main__":

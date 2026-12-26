@@ -131,7 +131,7 @@ Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`（全機）或 `/worktree 
 
 ### 預設：跨 repo（呼叫腳本）
 
-腳本是 `~/Documents/agent-skills/scripts/worktree-cleanup.sh`（在 agent-skills repo 根目錄，不在本 skill 目錄下）。**先讀它的檔頭註解**，了解旗標與硬規則：dry-run 預設；`--fetch --apply` 才動作；`--only <path>`（可重複）限定 apply 只動核准過的路徑；`--du` 加算磁碟用量；`--kill-blockers` 連佔用行程一起清；`--root` 覆寫找主 repo 的根目錄。腳本除了 PR 狀態與工作區乾淨，還驗「有無未推送 commit」與「有無行程以該 worktree 為 cwd」，並且**永遠不刪 branch**。不需要先 cd 到任何 repo。
+腳本是 `~/Documents/agent-skills/scripts/worktree-cleanup.sh`（在 agent-skills repo 根目錄，不在本 skill 目錄下）。**先讀它的檔頭註解**，了解旗標與硬規則：dry-run 預設；`--fetch --apply` 才動作；`--only <path>`（可重複）限定 apply 只動核准過的路徑；`--du` 加算磁碟用量；`--kill-blockers` 連佔用行程一起清；`--evidence-dir <絕對路徑>` 先備份 `.verification/` 並比對一致才移除（不帶時，有證據檔的 worktree 標 `skip-evidence` 並保留；只備份最上層；其他位置的 `.verification`、含 symlink 的證據一律保留、要手動處理；`node_modules`、`.next`、`.venv` 裡面不查）；`--root` 覆寫找主 repo 的根目錄。腳本除了 PR 狀態與工作區乾淨，還驗「有無未推送 commit」與「有無行程以該 worktree 為 cwd」，並且**永遠不刪 branch**。不需要先 cd 到任何 repo。
 
 **步驟：**
 
@@ -141,7 +141,7 @@ Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`（全機）或 `/worktree 
    | 動作 | PR 狀態 | 路徑 | branch | 未推送 | 標記 | PR | 最後 commit | 備註 |
    |------|---------|------|--------|--------|------|----|-------------|------|
 
-   「標記」對應腳本的 `dirty`／`blocked`／`squash-fp`／`remote=N`；`skip-*` 與 `keep` 在備註寫原因。先講總數（例如「共 93 個，判定可移除 25」），表格以 `remove` 列為主，保留的依 repo 分群摘要即可，不必逐列貼。
+   「標記」對應腳本的 `dirty`／`blocked`／`evidence=N`／`squash-fp`／`remote=N`；`skip-*` 與 `keep` 在備註寫原因。先講總數（例如「共 93 個，判定可移除 25」），表格以 `remove` 列為主，保留的依 repo 分群摘要即可，不必逐列貼。
 3. **AskUserQuestion 確認**要清哪些（全部 remove、依 repo 挑、或取消）。使用者核准的路徑集合就是「核准清單」。
 4. **apply**：`bash ~/Documents/agent-skills/scripts/worktree-cleanup.sh --fetch --apply --only <路徑1> --only <路徑2> ...`，每個核准路徑一個 `--only`（完整字串，不用萬用字元）。需要時才加 `--kill-blockers`（先告知使用者有哪些行程會被 kill）。
 5. **對帳**：把 apply 實際輸出的 `[OK]` 清單與核准清單逐條比對，報告「核准 N、實際移除 M」。

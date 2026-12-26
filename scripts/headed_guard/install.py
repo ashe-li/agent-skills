@@ -113,7 +113,8 @@ def install() -> int:
     wanted = _with_guard(current, target)
     if wanted != current:
         _save(settings, wanted)
-    print("已安裝。新開的 Claude Code session 會套用；已開著的 session 請重開。")
+    print("已安裝。已開著的 Claude Code session 也會套用，不必重開；"
+          "安裝前就在執行的 node 程式（例如 Playwright MCP）要重新啟動才會套用。")
     return check()
 
 

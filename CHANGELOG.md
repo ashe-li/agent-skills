@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [v3.14.0] - 2026-12-27
+
 ### Added
 - **`scripts/worktree-cleanup.sh --evidence-dir <絕對路徑>`**：先把最上層的 `.verification/` 複製到 `<絕對路徑>/<worktree 目錄名>/`，逐檔比對一致後才移除 worktree。複製失敗、比對不符、目的地已有不同內容、證據或目的地牽涉到 symlink 時，都保留該 worktree；備份位置在任何 linked worktree 內時，整個中止、不移除任何東西。dry-run 帶這個旗標只影響判定，不會複製。
 
@@ -846,7 +848,8 @@ Notion 已將主網域遷至 `notion.com` 並新增 `app.notion.com/p/...` 連�
 - `/assist`: 萬用助手，智慧路由至最佳 agent pipeline
 
 <!-- 版本比較連結（Keep a Changelog 慣例）；補歷史版本連結時比照下方格式沿用即可 -->
-[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.13.0...HEAD
+[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.14.0...HEAD
+[v3.14.0]: https://github.com/ashe-li/agent-skills/compare/v3.13.0...v3.14.0
 [v3.13.0]: https://github.com/ashe-li/agent-skills/compare/v3.12.0...v3.13.0
 [v3.12.0]: https://github.com/ashe-li/agent-skills/compare/v3.11.0...v3.12.0
 [v3.11.0]: https://github.com/ashe-li/agent-skills/compare/v3.10.1...v3.11.0

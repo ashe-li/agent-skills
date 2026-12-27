@@ -1,6 +1,6 @@
 ---
 name: pr-evidence-comment
-description: 對 PR 做 headed 驗收 → 截圖存證 → 主對話目檢抽驗 → 把逐項 PASS/FAIL 與截圖一起發成 PR comment。截圖上傳走 stock Chrome + CDP（gh CLI 與 GitHub API 都不支援 comment 附圖）。觸發：「headed 驗收這個 PR」「把驗收結果貼上去」「驗收 comment 附截圖」「preview env 驗收」，或 UI 變更 ship 前的視覺驗收；亦由 `/pr` Step 5.5 的截圖驗收 gate 串接。**狀態型觸發（不需使用者開口）**：PR 已存在、含 UI／行為變更、且尚無截圖證據時就該提醒——**包含由 subagent 或手動 `gh pr create` 建立的 PR，繞過 `/pr` 不代表免驗收**；以及本機已產出截圖／trace 但只落在 `.verification/` 等本機路徑、尚未上傳到 PR 時。
+description: 對 PR 做 headed 驗收 → 截圖存證 → 主對話目檢抽驗 → 把逐項 PASS/FAIL 與截圖一起發成 PR comment。截圖上傳預設走 `gh pr comment --attach`（gh 2.99.0 以上），不能用時退回 stock Chrome + CDP。觸發：「headed 驗收這個 PR」「把驗收結果貼上去」「驗收 comment 附截圖」「preview env 驗收」，或 UI 變更 ship 前的視覺驗收；亦由 `/pr` Step 5.5 的截圖驗收 gate 串接。**狀態型觸發（不需使用者開口）**：PR 已存在、含 UI／行為變更、且尚無截圖證據時就該提醒——**包含由 subagent 或手動 `gh pr create` 建立的 PR，繞過 `/pr` 不代表免驗收**；以及本機已產出截圖／trace 但只落在 `.verification/` 等本機路徑、尚未上傳到 PR 時。
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, AskUserQuestion
 argument-hint: <PR 編號 / preview 或 staging URL / 驗收項目清單>
 ---
@@ -123,19 +123,58 @@ console 出現與本次變更無關的 error（第三方元件、既有 API 403/
 - `redux/<module>/`、`saga/<module>/` 目錄已不存在；四份 root reducer 無該條目
 ```
 
-原則：**逐項對應 Step 1 的編號**，一項一行一結論。`gh pr comment` 只發文字，圖在 Step 4 補上去。
+原則：**逐項對應 Step 1 的編號**，一項一行一結論。內文先存成截圖目錄裡的 `comment.md`，Step 4 連同圖片一次發出。
 
 ## Step 4 — 上傳截圖（★ 本 skill 的核心，其他步驟都可替代，這步不行）
 
-### 為什麼要繞這麼大圈
+### 先選路徑
 
-1. **`gh` CLI 與 GitHub REST API 都不支援 comment 附圖**——拖拉上傳是 web UI 專屬，`user-attachments` 上傳端點只吃 session auth。
-2. **不能改用外部圖床**：private repo 的 staging UI／測試帳號截圖公開曝光有風險；且匿名圖床實測多半已關閉（2026-08 實測：vgy.me 關閉匿名上傳、duk.tw 要 API key、urusai.cc 無公開端點）。
-3. **不能用 agent-browser 內建 Chromium**：走 GitHub org 的 Google Workspace SSO 會被 Google 擋（「這個瀏覽器或應用程式可能有安全疑慮」）——這是對 automation 指紋的封鎖，**headed 也一樣擋**。
+```bash
+gh --version | head -1                                              # 需要 2.99.0 以上
+gh pr comment --help | grep -q -- '--attach' && echo attach-ok      # 以這行為準
+gh api repos/<owner>/<repo> --jq .permissions.push                  # 需要 true
+```
 
-結論：只有 **stock Chrome（正版 build）+ CDP** 這條路走得通。
+| 情況 | 走哪條 |
+|---|---|
+| `attach-ok` 且 push 為 `true` | **A. `gh --attach`**（預設，不開瀏覽器） |
+| gh 太舊 | 請使用者更新 gh（Homebrew 是 `brew upgrade gh`），再走 A；不能更新才走 B |
+| A 失敗，或 GitHub Enterprise Server | B. stock Chrome + CDP |
+| Claude Code 雲端 session | A 與 B 都不能用，見下方「雲端 session」 |
 
-### 三步
+不要改用外部圖床：private repo 的 staging UI、測試帳號截圖有公開曝光的風險。反過來，public repo 的附件本身就是公開的，上傳前先確認圖裡沒有不該公開的內容。
+
+### A. `gh --attach`（預設）
+
+在 Step 3 的 comment 檔裡，用相對路徑把圖放在對應項目旁邊，例如 `![C6 切換到週](./C6-week-toggle.png)`。路徑以 comment 檔所在目錄為準，所以 comment 檔和截圖放同一個目錄。每張圖都要各帶一個 `--attach`，gh 上傳後會把內文裡的路徑換成 `user-attachments` 網址；內文沒引用到的圖會附在最後面。
+
+```bash
+cd <截圖目錄>
+gh pr comment <num> --repo <owner>/<repo> --body-file ./comment.md \
+  --attach ./B1-home.png \
+  --attach './C6-week-toggle.png#切換到週'
+```
+
+- `#` 後面是 alt text，含空白或 `#` 時整段加引號；不寫就用檔名
+- 一次最多 50 個檔案，圖片每張上限 10 MB
+- 支援 PNG、JPEG、GIF、WebP、SVG、MP4、MOV、WebM
+- 用 `gh auth` 的帳號發文，所以同樣要先過 Step 2.5 的目檢，文字方向先給使用者確認
+- 失敗後不要直接重跑：先照 Step 5 讀回，確認留言沒有建立，避免重複發文
+
+官方說明：<https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli>
+
+### 雲端 session
+
+2026-12-27 在 Claude Code 雲端 session 用 gh 2.107.0 實測，兩條都被 session 的 GitHub 代理擋下，不要再試別的繞法：
+
+- `gh pr comment --attach` 要先走 GraphQL，回 403
+- 直接呼叫 REST 上傳端點 `uploads.github.com/user-attachments/assets`，回 415（代理只收 JSON）
+
+改成把截圖交給使用者（`SendUserFile`），附上填好的 A 指令請使用者在本機執行，並在回報裡明講「圖還沒貼上 PR」。不要用本機路徑當證據結案。
+
+### B. 備援：stock Chrome + CDP
+
+A 不能用時才走這條。不能用 agent-browser 內建 Chromium：走 GitHub org 的 Google Workspace SSO 會被 Google 擋（「這個瀏覽器或應用程式可能有安全疑慮」），有沒有畫面都一樣。
 
 **① 起 stock Chrome + 獨立 profile + CDP 埠**
 
@@ -250,7 +289,7 @@ agent-browser upload "#fc-new_comment_field" <檔案1> <檔案2> ...
 
 > 實測紀錄（2026-11-19）：以原生 CDP 的背景分頁照上面步驟一次上傳 14 張成功。只想拿圖片網址、留言改用 `gh pr comment --body-file` 發的話，離開前要清空 textarea，否則 GitHub 會把那串圖片標記存成草稿。
 
-**送出前必等上傳完**（兩版都一樣）——eval 檢查 textarea value：
+**送出前必等上傳完**（classic 與 React 兩版都一樣）——eval 檢查 textarea value：
 
 - `Uploading` 佔位字串數量歸零
 - `user-attachments` 連結數 **=** 檔案數

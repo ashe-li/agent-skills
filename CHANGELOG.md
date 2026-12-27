@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **`/pr-evidence-comment` 附圖預設改用 `gh pr comment --attach`**：GitHub CLI 2.99.0（2026-09-01）起支援在留言附圖，原本「gh CLI 與 GitHub API 都不支援」的前提已過時。Step 4 改成先檢查 gh 版本與寫入權限再選路徑，stock Chrome + CDP 保留為備援；另寫明 Claude Code 雲端 session 兩條路都被代理擋下，要交回本機執行。
+
 ## [v3.14.0] - 2026-12-27
 
 ### Added

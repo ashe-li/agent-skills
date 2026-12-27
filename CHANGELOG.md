@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [v3.15.0] - 2026-12-28
+
 ### Changed
 - **`/pr-evidence-comment` 附圖預設改用 `gh pr comment --attach`**：GitHub CLI 2.99.0（2026-09-01）起支援在留言附圖，原本「gh CLI 與 GitHub API 都不支援」的前提已過時。Step 4 改成先檢查 gh 版本與寫入權限再選路徑，stock Chrome + CDP 保留為備援；另寫明 Claude Code 雲端 session 兩條路都被代理擋下，要交回本機執行。
 
@@ -851,7 +853,8 @@ Notion 已將主網域遷至 `notion.com` 並新增 `app.notion.com/p/...` 連�
 - `/assist`: 萬用助手，智慧路由至最佳 agent pipeline
 
 <!-- 版本比較連結（Keep a Changelog 慣例）；補歷史版本連結時比照下方格式沿用即可 -->
-[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.14.0...HEAD
+[Unreleased]: https://github.com/ashe-li/agent-skills/compare/v3.15.0...HEAD
+[v3.15.0]: https://github.com/ashe-li/agent-skills/compare/v3.14.0...v3.15.0
 [v3.14.0]: https://github.com/ashe-li/agent-skills/compare/v3.13.0...v3.14.0
 [v3.13.0]: https://github.com/ashe-li/agent-skills/compare/v3.12.0...v3.13.0
 [v3.12.0]: https://github.com/ashe-li/agent-skills/compare/v3.11.0...v3.12.0

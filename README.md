@@ -552,7 +552,7 @@ UI / 文案 PR mark ready-for-review、merge、production deploy 之前的最後
 - **Step 1 先列清單再開瀏覽器**：`B*` 未登入態、`C*` 登入態，一個編號一個可判 PASS/FAIL 的斷言
 - **Step 2 headed 驗收**：附 Radix Tabs 不觸發、無 role 巢狀 div、`.env.local` 帶引號三種已知卡點的解法；範圍外 error 如實記錄但不列 FAIL
 - **Step 2.5 主對話目檢抽驗**：截圖會以使用者本人身分公開發文，發文前主模型必須實際 Read 幾張 PNG（每個編號段各一張 + 所有 FAIL/WARN），檢查拍對斷言、無 email/token 外流、編號對得上
-- **Step 4 上傳（核心）**：`gh` CLI 與 GitHub REST API 都不支援 comment 附圖，agent-browser 內建 Chromium 會被 Google Workspace SSO 擋，外部圖床有曝光風險——只有 **stock Chrome + 獨立 `--user-data-dir` + CDP 9222** 走得通（Chrome 136+ 禁止對預設 profile 開 CDP）
+- **Step 4 上傳（核心）**：預設用 `gh pr comment --attach`（gh 2.99.0 以上，需要 repo 寫入權限），不開瀏覽器；不能用時退回 stock Chrome + 獨立 `--user-data-dir` + CDP。Claude Code 雲端 session 兩條都不能用，改交回本機執行
 - **Step 5 驗證落地**：`gh pr view --json comments` grep `user-attachments` 數量須等於檔案數，不用「沒有報錯」當成功
 
 **何時用：**

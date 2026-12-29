@@ -35,6 +35,16 @@
 # .verification/；其他位置（例如 apps/web/.verification/）有證據、或證據裡有 symlink 時一律保留，
 # 要手動處理。例外：node_modules、.git、.next、.venv 裡面不查，那裡的 .verification 會被一起刪掉。
 #
+# 檢查失敗或看不到就保留（fail closed）。以下情況即使 PR 已 merge 也不移除，並在該列下方印原因；
+# 沒有旗標可以略過，要刪就先處理原因或手動移除：
+#   skip-fetch    該 repo fetch 失敗，origin ref 是舊的，不能判斷有沒有未推送（其他 repo 照常處理）
+#   skip-lsof     lsof 執行失敗或輸出不完整，不知道有沒有行程佔用（--kill-blockers 也不放行）
+#   skip-nested   裡面有另一個 worktree，移除外層會連內層一起刪掉
+#   skip-hidden   有檔案標了 assume-unchanged／skip-worktree，修改不會出現在 git status
+#   skip-ignored  有看起來是使用者資料的忽略檔（例如 .env.local）
+# 忽略檔的分辨規則只有兩條，其餘一律當成使用者資料：名稱在 is_rebuildable 名單內（node_modules、
+# .next、dist、__pycache__ 這類可重建的），或是主 checkout 同一路徑有內容相同的檔案。
+#
 # 硬規則（違反過會出事，不要改）：
 #   1. 只移除 worktree 目錄，永遠不刪 branch。2026-08-04 全機 sweep 誤清了一個含未推送
 #      commit 的 worktree，救回來全靠 branch ref 還在（`git worktree remove` 不刪 branch）。
@@ -108,12 +118,21 @@ trap 'rm -rf "$TMP"' EXIT
 # 要嘛 under-match（殺不到）要嘛 over-match（殺到別 session 的 server）。cwd 才是完整判別依據。
 # 來源：worktree-remove-blocked-by-longlived-dev-server-cwd.md
 #       background-dev-server-kill-by-port-not-pkill.md
+# lsof 沒查到東西時 exit code 也可能非 0，但這裡列的是全部行程，至少會有本腳本自己（$$）。
+# 所以 exit code 0 且看得到自己才算掃描成功，其餘都是失敗，不能當成「沒有佔用」。
+LSOF_OK=0
 scan_processes() {
-  lsof -d cwd -Fpn 2>/dev/null | awk '
+  local rc=0
+  lsof -d cwd -Fpn > "$TMP/lsof.txt" 2>/dev/null || rc=$?
+  awk '
     /^p/ { pid = substr($0, 2); next }
     /^n/ { if (pid != "") { print pid "\t" substr($0, 2); pid = "" } }
-  ' > "$TMP/cwd.tsv" || true
-  [ -s "$TMP/cwd.tsv" ] || echo "警告：lsof 掃不到任何 cwd，佔用行程偵測失效（結果會低報）" >&2
+  ' "$TMP/lsof.txt" > "$TMP/cwd.tsv"
+  if [ "$rc" -eq 0 ] && cut -f1 "$TMP/cwd.tsv" | grep -xF -- "$$" >/dev/null; then
+    LSOF_OK=1
+  else
+    echo "警告：lsof 執行失敗或輸出不完整（exit ${rc}），無法偵測佔用行程，這次一律不移除" >&2
+  fi
 }
 
 # 印出 cwd 落在 $1 底下的行程：PID / 存活時間 / 指令。
@@ -187,6 +206,91 @@ backup_evidence() {
   links=$(find "$dest" -type l 2>/dev/null) || return 1
   [ -z "$links" ] || { echo "  備份裡有 symlink，不能當成已備份：$dest" >&2; return 1; }
   echo "  證據已備份：$dest"
+}
+
+# ── 移除前的最後把關：任何一項不通過就保留 ────────────────────────────────────────
+# 忽略檔裡哪些可以重建。只放工具產生的東西；拿不準就不要加，漏列只會多保留。
+# $1 是 git status 回報的路徑，整個目錄被忽略時結尾帶 /。
+is_rebuildable() {
+  case "/$1/" in   # 工具專用的目錄名：在路徑哪一層都算（husky、venv 用自帶的 .gitignore，會逐檔列出）
+    */node_modules/*|*/.next/*|*/.turbo/*|*/.venv/*|*/.husky/_/*) return 0 ;;
+    */__pycache__/*|*/.pytest_cache/*|*/.mypy_cache/*|*/.ruff_cache/*) return 0 ;;
+  esac
+  case "/$1" in    # 一般名稱：整個目錄都被忽略才算，版控中的 build/ 裡放的 .env.local 不算
+    */dist/|*/build/|*/coverage/) return 0 ;;
+    */.DS_Store|*.tsbuildinfo|*.pyc) return 0 ;;
+  esac
+  return 1
+}
+
+# 列出移除後會遺失的忽略檔。.verification/ 由上面的證據流程處理；查詢失敗回一行 "?"。
+# 用 -z：否則含空白的檔名會被加引號，比對不到。
+ignored_user_files() {
+  local wt="$1" parent="$2" entry f
+  git -C "$wt" status --porcelain -z --untracked-files=all --ignored=matching \
+    > "$TMP/ignored.bin" 2>/dev/null || { echo "?"; return 0; }
+  while IFS= read -r -d '' entry; do
+    case "$entry" in '!! '*) f="${entry#'!! '}" ;; *) continue ;; esac
+    case "/$f/" in */.verification/*) continue ;; esac
+    is_rebuildable "$f" && continue
+    # 主 checkout 那份若是 symlink，可能正指回這個 worktree，不能算副本。
+    [ -f "$wt/$f" ] && [ ! -L "$parent/$f" ] && cmp -s "$wt/$f" "$parent/$f" && continue
+    printf '%s\n' "$f"
+  done < "$TMP/ignored.bin"
+}
+
+# 標了 assume-unchanged（ls-files -v 顯示小寫）或 skip-worktree（S／s）而且檔案存在的項目。
+# 不存在的不算：sparse checkout 會替沒簽出的檔案標 skip-worktree，沒有東西會遺失。
+hidden_files() {
+  local wt="$1" entry
+  git -C "$wt" ls-files -v -z > "$TMP/hidden.bin" 2>/dev/null || { echo "?"; return 0; }
+  # 先篩再進迴圈：大 repo 有上萬個檔，逐筆跑 bash 迴圈太慢。
+  tr '\n\0' '\001\n' < "$TMP/hidden.bin" | LC_ALL=C grep '^[a-zS] ' | while IFS= read -r entry; do
+    if [ -e "$wt/${entry#? }" ] || [ -L "$wt/${entry#? }" ]; then printf '%s\n' "${entry#? }"; fi
+  done || true
+}
+
+nested_worktrees() {
+  local wt="$1" p m
+  while IFS=$'\t' read -r p m _; do
+    case "$p" in "$wt"/*) [ -d "$p" ] && printf '%s\n' "$p" ;; esac
+    case "$m" in "$wt"/*) [ -d "$m" ] && printf '%s\n' "$m" ;; esac
+  done < "$TMP/worktrees.tsv"
+  return 0
+}
+
+# 把結果寫進 guard（空字串＝可以移除）、guard_why、guard_items。盤點與移除前各跑一次。
+check_guards() {
+  local wt="$1" parent="$2"
+  guard=""; guard_why=""; guard_items=""
+  if grep -qxF -- "$parent" "$TMP/fetch_failed.txt"; then
+    guard="skip-fetch"; guard_why="這個 repo fetch 失敗，origin ref 是舊的，不能據此判斷"; return 0
+  fi
+  if [ "$LSOF_OK" -ne 1 ]; then
+    guard="skip-lsof"; guard_why="lsof 執行失敗，不知道有沒有行程佔用"; return 0
+  fi
+  guard_items=$(nested_worktrees "$wt")
+  if [ -n "$guard_items" ]; then
+    guard="skip-nested"; guard_why="裡面有其他 worktree，移除會一起刪掉"; return 0
+  fi
+  guard_items=$(hidden_files "$wt")
+  if [ -n "$guard_items" ]; then
+    guard="skip-hidden"
+    guard_why="有檔案標了 assume-unchanged／skip-worktree，git status 看不到修改（? 代表查詢失敗）"; return 0
+  fi
+  guard_items=$(ignored_user_files "$wt" "$parent")
+  if [ -n "$guard_items" ]; then
+    guard="skip-ignored"
+    guard_why="有被 gitignore 且無法確認可重建的檔案，移除會一起刪掉（? 代表查詢失敗）"
+  fi
+  return 0
+}
+
+# 印出原因與最多 5 筆項目；$1 是縮排。
+print_guard() {
+  echo "$1不可刪的理由 —— ${guard_why}"
+  [ -z "$guard_items" ] || printf '%s\n' "$guard_items" | awk -v pad="$1" 'NR <= 5 { print pad "  " $0 }
+    END { if (NR > 5) print pad "  …共 " NR " 筆" }'
 }
 
 # ── 每個 repo 只跑一次 gh pr list，之後全部本地 join ──────────────────────────────
@@ -271,7 +375,8 @@ inspect_common() {
   head_sha=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || head_sha=""
   last_commit=$(git -C "$wt" log -1 --format=%cs 2>/dev/null) || last_commit="?"
   # status 本身失敗不能當成乾淨：空輸出與查詢失敗必須分開（同硬規則 4 的精神）。
-  st=$(git -C "$wt" status --porcelain 2>/dev/null) || st="status-failed"
+  # 明帶 --untracked-files：使用者設 status.showUntrackedFiles=no 時，未追蹤檔不會列出來。
+  st=$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null) || st="status-failed"
   dirty=""; [ -n "$st" ] && dirty="dirty"
   blockers=$(blockers_for "$wt")
   blocked=""; [ -n "$blockers" ] && blocked="blocked"
@@ -379,6 +484,7 @@ report_row() {
     fi
     printf '%s\n' "$evidence" | awk 'NR <= 5 { print "      " $0 }'
   fi
+  [ -z "$guard" ] || print_guard "    "
   if [ -n "$blocked" ]; then
     echo "    佔用行程（etime 以天計＝某次 session 沒收乾淨的遺留）："
     printf '%s\n' "$blockers" | sed 's/^/      /'
@@ -414,11 +520,16 @@ if [ -n "$EVIDENCE_DIR" ]; then
   fi
 fi
 
+# fetch 失敗的 repo 記下來，check_guards 會保留它的全部 worktree；其他 repo 不受影響。
+: > "$TMP/fetch_failed.txt"
 # 只 fetch 真的有 linked worktree 的 repo；ROOT 下沒 worktree 的 repo 不必動。
 if [ "$DO_FETCH" -eq 1 ]; then
   cut -f2 "$TMP/worktrees.tsv" | sort -u | while IFS= read -r parent; do
     echo "fetch: $parent"
-    git -C "$parent" fetch --quiet --prune origin </dev/null || echo "  ! fetch 失敗（後續判斷會用 stale ref）" >&2
+    git -C "$parent" fetch --quiet --prune origin </dev/null || {
+      echo "  ! fetch 失敗，這個 repo 的 worktree 一律保留：$parent" >&2
+      printf '%s\n' "$parent" >> "$TMP/fetch_failed.txt"
+    }
   done
 fi
 
@@ -438,6 +549,11 @@ while IFS=$'\t' read -r wt parent branch wstate <&3; do
   [ "$action" = "remove" ] && [ "$wstate" = "locked" ] && action="skip-locked"
   if [ "$action" = "remove" ] && [ -n "$evidence" ]; then
     if [ -z "$EVIDENCE_DIR" ] || evidence_unsupported "$evidence"; then action="skip-evidence"; fi
+  fi
+  guard=""
+  if [ "$action" = "remove" ]; then
+    check_guards "$wt" "$parent"
+    [ -z "$guard" ] || action="$guard"
   fi
   report_row
   if [ "$action" = "remove" ]; then
@@ -515,14 +631,20 @@ while IFS=$'\t' read -r wt parent branch; do
     echo "  [已不存在] $wt"
     continue
   fi
-  # 盤點到移除之間可能又寫進新證據，所以這裡重查一次，不沿用盤點時的結果。
+  # 盤點到移除之間可能又寫進新檔案或證據，所以這裡重查一次，不沿用盤點時的結果。
+  check_guards "$wt" "$parent"
+  if [ -n "$guard" ]; then
+    { echo "  [失敗] $wt —— 盤點後狀態改變，保留不移除"; print_guard "    "; } >&2
+    failed=$((failed + 1)); continue
+  fi
   if [ -n "$(evidence_files "$wt")" ]; then
     if [ -z "$EVIDENCE_DIR" ] || ! backup_evidence "$wt"; then
       echo "  [失敗] $wt —— .verification/ 的證據沒有備份成功，保留不移除" >&2
       failed=$((failed + 1)); continue
     fi
   fi
-  if git -C "$parent" worktree remove "$wt" 2>/dev/null; then
+  # git 自己的髒目錄檢查也受 status.showUntrackedFiles 影響，明帶設定才擋得住。
+  if git -C "$parent" -c status.showUntrackedFiles=all worktree remove "$wt" 2>/dev/null; then
     echo "  [OK] $wt"
     removed=$((removed + 1))
   else

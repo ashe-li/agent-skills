@@ -51,7 +51,7 @@
 #     Next.js standalone 也會複製 .env，全查會讓一般 worktree 都清不掉。
 #   - 只認名稱。dist/筆記.md 這種名字看不出來的，仍會跟著目錄一起刪掉。
 #   - node_modules、.next、.venv 裡的 repo 也不查（例如 node_modules/<套件>/.git）。
-# 全部檢查在移除前重做一次，順序是：巢狀 repo、證據比對、未提交變更、忽略檔、HEAD，再由 git 刪除。
+# 行程佔用只在開頭掃一次；其餘檢查在移除前重做一次，順序是：巢狀 repo、證據比對、未提交變更、忽略檔、HEAD，再由 git 刪除。
 # 每一項檢查完到 git 刪除之間寫入的東西擋不住：忽略檔只隔一次 HEAD 查詢，證據還隔著忽略檔的掃描。
 #
 # 硬規則（違反過會出事，不要改）：
@@ -331,13 +331,13 @@ nested_worktrees() {
   local wt="$1" p
   { (cd "$wt" && find . -path ./.git -prune \
        -o \( -name node_modules -o -name .next -o -name .venv \) -prune \
-       -o -name .git -print -prune -o -name HEAD -print 2>/dev/null) || echo "?"; } \
-    | while IFS= read -r p; do
+       -o -name .git -print0 -prune -o -name HEAD -print0 2>/dev/null) || printf '?\0'; } \
+    | while IFS= read -r -d '' p; do
         case "$p" in
           */HEAD) p="${p%/HEAD}"
                   [ -d "$wt/$p/objects" ] && [ -d "$wt/$p/refs" ] || continue ;;
           */.git) p="${p%/.git}" ;;
-          *) echo "?"; continue ;;   # "?" 或檔名含換行
+          *) echo "?"; continue ;;
         esac
         printf '%s\n' "$wt/${p#./}"
       done

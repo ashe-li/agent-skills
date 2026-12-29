@@ -671,6 +671,14 @@ class FailClosedTest(unittest.TestCase):
         self.git("clone", "-q", "--bare", str(self.world.repo), str(bare))
         self.assert_kept("skip-nested", str(bare))
 
+    def test_bare_repo_under_path_with_newline_is_kept(self) -> None:
+        # 逐行讀 find 輸出時，這條路徑會被拆成兩個看似無關的 HEAD。
+        self.exclude("dist/")
+        bare = self.wt / "dist" / "HEAD\nx" / "mine.git"
+        bare.parent.mkdir(parents=True)
+        self.git("clone", "-q", "--bare", str(self.world.repo), str(bare))
+        self.assert_kept("skip-nested", "x/mine.git")
+
     def test_commit_after_inventory_is_kept(self) -> None:
         for key in ("det_pushed", "merged"):
             with self.subTest(key):

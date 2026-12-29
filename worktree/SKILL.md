@@ -139,7 +139,7 @@ Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`（全機）或 `/worktree 
 |------|-----------|----------|
 | `skip-fetch` | 該 repo fetch 失敗，origin ref 是舊的 | 修好網路或認證再跑；其他 repo 不受影響 |
 | `skip-lsof` | lsof 失敗或輸出不完整，不知道有沒有行程佔用（`--kill-blockers` 也不放行） | 先讓 `lsof -d cwd` 能正常執行 |
-| `skip-nested` | 裡面有另一個 worktree，會一起被刪 | 先處理內層 |
+| `skip-nested` | 裡面有另一個 worktree 或獨立 repo，會一起被刪 | 先處理內層 |
 | `skip-hidden` | 有檔案標了 assume-unchanged／skip-worktree，git status 看不到修改 | 用 `git update-index --no-assume-unchanged`／`--no-skip-worktree` 取消後看 diff |
 | `skip-ignored` | 有看起來是使用者資料的忽略檔，例如 `.env.local` | 請使用者看過清單，搬走或確認不要後再處理 |
 

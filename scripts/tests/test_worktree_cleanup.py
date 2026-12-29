@@ -577,6 +577,52 @@ class FailClosedTest(unittest.TestCase):
         self.assertTrue(target.exists(), result.stdout)
         self.assertIn(".env.local", result.stderr)
 
+    def test_main_checkout_reached_through_symlinked_dir_is_not_a_copy(self) -> None:
+        self.exclude("*.local")
+        self.put("secrets/.env.local")
+        (self.world.repo / "secrets").symlink_to(self.wt / "secrets")
+        self.assert_kept("skip-ignored", ".env.local")
+
+    def test_ignored_symlink_does_not_block(self) -> None:
+        # 移除只會少一個連結，內容在別處。
+        self.exclude(".env.local")
+        (self.wt / ".env.local").symlink_to(self.put(".env.local", base=self.world.repo))
+        self.apply()
+        self.assertFalse(self.wt.exists())
+        self.assertTrue((self.world.repo / ".env.local").exists())
+
+    def test_filenames_with_newlines_are_not_missed(self) -> None:
+        self.exclude("*")
+        self.put("\n")
+        self.assertEqual(row_for(self.world.run().stdout, self.wt)[0], "skip-ignored")
+        (self.wt / "\n").unlink()
+        self.put("a\nb.txt", "v1")
+        self.git("add", "-f", "a\nb.txt")
+        self.git("commit", "-q", "-m", "newline")
+        self.git("push", "-q", "origin", "HEAD:main", "--force")
+        self.git("update-index", "--assume-unchanged", "a\nb.txt")
+        self.put("a\nb.txt", "edited")
+        self.assert_kept("skip-hidden", "b.txt")
+
+    def test_standalone_repo_inside_build_dir_is_kept(self) -> None:
+        self.exclude("dist/")
+        inner = self.wt / "dist" / "deep" / "clone"
+        self.git("init", "-q", str(inner))
+        self.assert_kept("skip-nested", str(inner))
+
+    def test_worktree_added_after_inventory_is_kept(self) -> None:
+        self.exclude("dist/")
+        inner = self.wt / "dist" / "late"
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "cp"
+        stub.write_text(
+            f'#!/bin/sh\ngit -C "{self.world.repo}" worktree add -q --detach "{inner}" main\n'
+            'exec /bin/cp "$@"\n'
+        )
+        stub.chmod(0o755)
+        result = self.world.run("--fetch", "--apply", "--only", str(self.wt))
+        self.assertTrue(inner.exists(), result.stdout + result.stderr)
+        self.assertIn(str(inner), result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

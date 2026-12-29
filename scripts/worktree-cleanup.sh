@@ -39,7 +39,7 @@
 # 沒有旗標可以略過，要刪就先處理原因或手動移除：
 #   skip-fetch    該 repo fetch 失敗，origin ref 是舊的，不能判斷有沒有未推送（其他 repo 照常處理）
 #   skip-lsof     lsof 執行失敗或輸出不完整，不知道有沒有行程佔用（--kill-blockers 也不放行）
-#   skip-nested   裡面有另一個 worktree，移除外層會連內層一起刪掉
+#   skip-nested   裡面有另一個 worktree 或獨立 repo，移除外層會連內層一起刪掉
 #   skip-hidden   有檔案標了 assume-unchanged／skip-worktree，修改不會出現在 git status
 #   skip-ignored  有看起來是使用者資料的忽略檔（例如 .env.local）
 # 忽略檔的分辨規則只有兩條，其餘一律當成使用者資料：名稱在 is_rebuildable 名單內（node_modules、
@@ -233,9 +233,11 @@ ignored_user_files() {
     case "$entry" in '!! '*) f="${entry#'!! '}" ;; *) continue ;; esac
     case "/$f/" in */.verification/*) continue ;; esac
     is_rebuildable "$f" && continue
-    # 主 checkout 那份若是 symlink，可能正指回這個 worktree，不能算副本。
-    [ -f "$wt/$f" ] && [ ! -L "$parent/$f" ] && cmp -s "$wt/$f" "$parent/$f" && continue
-    printf '%s\n' "$f"
+    [ -L "$wt/$f" ] && continue   # 移除只少一個連結；指向 worktree 內的內容會另外列出
+    # 主 checkout 那份若經由 symlink（檔案或上層目錄）指回這裡，就是同一個檔（-ef），不能算副本。
+    [ -f "$wt/$f" ] && [ ! -L "$parent/$f" ] && [ ! "$wt/$f" -ef "$parent/$f" ] \
+      && cmp -s "$wt/$f" "$parent/$f" && continue
+    printf './%s\n' "$f"   # 前綴讓只有換行的檔名也不會變成空字串
   done < "$TMP/ignored.bin"
 }
 
@@ -246,15 +248,20 @@ hidden_files() {
   git -C "$wt" ls-files -v -z > "$TMP/hidden.bin" 2>/dev/null || { echo "?"; return 0; }
   # 先篩再進迴圈：大 repo 有上萬個檔，逐筆跑 bash 迴圈太慢。
   tr '\n\0' '\001\n' < "$TMP/hidden.bin" | LC_ALL=C grep '^[a-zS] ' | while IFS= read -r entry; do
+    # 檔名含換行時已被換成 \001，路徑比對不到，直接當成存在。
+    case "$entry" in *$'\001'*) printf '%s\n' "${entry#? }"; continue ;; esac
     if [ -e "$wt/${entry#? }" ] || [ -L "$wt/${entry#? }" ]; then printf '%s\n' "${entry#? }"; fi
   done || true
 }
 
+# 裡面的其他 worktree 或獨立 repo。現場用 find 找，盤點後才建立的也看得到；node_modules 這類
+# 大目錄不進去找，那裡只靠盤點清單。find 失敗回 "?"。
 nested_worktrees() {
-  local wt="$1" p m
-  while IFS=$'\t' read -r p m _; do
+  local wt="$1" p
+  { find "$wt" -mindepth 2 \( -name node_modules -o -name .next -o -name .venv \) -prune \
+      -o -mindepth 2 -name .git -print -prune 2>/dev/null || echo "?"; } | sed 's|/\.git$||'
+  while IFS=$'\t' read -r p _; do
     case "$p" in "$wt"/*) [ -d "$p" ] && printf '%s\n' "$p" ;; esac
-    case "$m" in "$wt"/*) [ -d "$m" ] && printf '%s\n' "$m" ;; esac
   done < "$TMP/worktrees.tsv"
   return 0
 }
@@ -269,9 +276,9 @@ check_guards() {
   if [ "$LSOF_OK" -ne 1 ]; then
     guard="skip-lsof"; guard_why="lsof 執行失敗，不知道有沒有行程佔用"; return 0
   fi
-  guard_items=$(nested_worktrees "$wt")
+  guard_items=$(nested_worktrees "$wt" | sort -u)
   if [ -n "$guard_items" ]; then
-    guard="skip-nested"; guard_why="裡面有其他 worktree，移除會一起刪掉"; return 0
+    guard="skip-nested"; guard_why="裡面有其他 worktree 或 repo，移除會一起刪掉（? 代表查詢失敗）"; return 0
   fi
   guard_items=$(hidden_files "$wt")
   if [ -n "$guard_items" ]; then

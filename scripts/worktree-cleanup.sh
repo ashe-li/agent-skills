@@ -44,12 +44,15 @@
 #   skip-ignored  有看起來是使用者資料的忽略檔（例如 .env.local）
 # 忽略檔的分辨規則只有兩條，其餘一律當成使用者資料：名稱在 is_rebuildable 名單內（node_modules、
 # .next、dist、__pycache__ 這類可重建的），或是主 checkout 同一路徑有內容相同的檔案。
-# 可重建目錄裡再找 USER_DATA_NAMES 列的檔名（.env*、*.pem 等），找到就保留。取捨：
-#   - dist、build、coverage 整個找；node_modules、.next、.venv 這類工具目錄只看最上層，因為依賴套件
-#     自帶 .pem 樣本，Next.js standalone 也會複製 .env，全查會讓一般 worktree 都清不掉。
-#   - 只認檔名。dist/筆記.md 這種名字看不出來的，仍會跟著目錄一起刪掉。
-#   - 工具目錄裡的 repo 也不查（node_modules/<套件>/.git）。
-# 全部檢查在緊接移除前重做一次，但檢查與 git 真正刪除之間仍有極短的空檔，那時寫入的忽略檔擋不住。
+# 可重建目錄裡再找 USER_DATA_NAMES 列的名稱（.env*、*.pem 等），找到就保留；目錄名符合時（例如
+# prod.local/），裡面有檔案就算。取捨：
+#   - dist、build、coverage 整個找；TOOL_DIRS 列的工具目錄（node_modules、.next、.venv 等，包括
+#     dist/node_modules 這種巢狀的）只看直接放在最上層的檔案，因為依賴套件自帶 .pem 樣本，
+#     Next.js standalone 也會複製 .env，全查會讓一般 worktree 都清不掉。
+#   - 只認名稱。dist/筆記.md 這種名字看不出來的，仍會跟著目錄一起刪掉。
+#   - node_modules、.next、.venv 裡的 repo 也不查（例如 node_modules/<套件>/.git）。
+# 全部檢查在移除前重做一次，順序是：巢狀 repo、證據比對、未提交變更、忽略檔、HEAD，再由 git 刪除。
+# 每一項檢查完到 git 刪除之間寫入的東西擋不住：忽略檔只隔一次 HEAD 查詢，證據還隔著忽略檔的掃描。
 #
 # 硬規則（違反過會出事，不要改）：
 #   1. 只移除 worktree 目錄，永遠不刪 branch。2026-08-04 全機 sweep 誤清了一個含未推送
@@ -215,16 +218,18 @@ backup_evidence() {
 }
 
 # ── 移除前的最後把關：任何一項不通過就保留 ────────────────────────────────────────
-# 可重建目錄裡，檔名符合這些就當成使用者資料（不分大小寫）；TEMPLATE_NAMES 是範本，不算。
-USER_DATA_NAMES=('.env' '.env.*' '*.local' '*.local.*' '*.pem' '*.key' '*.keystore' '*.jks' '*.p12' '*.pfx')
+# 可重建目錄裡，檔名或目錄名符合這些就當成使用者資料（不分大小寫）；TEMPLATE_NAMES 是範本，不算。
+USER_DATA_NAMES=('.env*' '*.local' '*.local.*' '*.pem' '*.key' '*.keystore' '*.jks' '*.p12' '*.pfx')
 TEMPLATE_NAMES=('*.example' '*.sample' '*.template')
 
-# 工具專用的目錄本身。在路徑哪一層都算；裡面全是工具產生的東西。
+# 工具專用的目錄。在路徑哪一層都算；裡面全是工具產生的東西。
+TOOL_DIRS=(node_modules .next .turbo .venv .husky/_ __pycache__ .pytest_cache .mypy_cache .ruff_cache)
+
 is_tool_dir() {
-  case "/$1" in
-    */node_modules|*/.next|*/.turbo|*/.venv|*/.husky/_) return 0 ;;
-    */__pycache__|*/.pytest_cache|*/.mypy_cache|*/.ruff_cache) return 0 ;;
-  esac
+  local n
+  for n in "${TOOL_DIRS[@]}"; do
+    case "/$1" in */"$n") return 0 ;; esac
+  done
   return 1
 }
 
@@ -249,22 +254,28 @@ is_rebuildable() {
 }
 
 # 從可重建的項目 $2 裡找出疑似使用者資料的檔案，以 NUL 分隔印出相對路徑。find 失敗回非 0。
+# 工具目錄（含 dist/node_modules 這種巢狀的）只看直接放在最上層的檔案，更深的是依賴自帶的。
 suspects_in() {
   local wt="$1" f="${2%/}" n
-  local names=() skip=() scope=()
-  if is_tool_dir "$f"; then
-    scope=(-maxdepth 1)
-  elif in_tool_dir "$f"; then
-    # 逐檔列出的情況：只看直接放在工具目錄下的，更深的是依賴自帶的。
-    is_tool_dir "${f%/*}" && [ ! -d "$wt/$f" ] || return 0
-  else
-    scope=(-type d \( -name node_modules -o -name .next -o -name .venv \) -prune -o)
-  fi
-  [ -L "$wt/$f" ] && return 0
+  local names=() deep=()
   for n in "${USER_DATA_NAMES[@]}"; do names+=(-o -iname "$n"); done
-  for n in "${TEMPLATE_NAMES[@]}"; do skip+=(! -iname "$n"); done
-  # bash 3.2 展開可能為空的陣列要用 ${a[@]+...}，否則 set -u 會中止。
-  (cd "$wt" && find "./$f" ${scope[@]+"${scope[@]}"} -type f \( "${names[@]:1}" \) "${skip[@]}" -print0 2>/dev/null)
+  names=(\( "${names[@]:1}" \))
+  for n in "${TEMPLATE_NAMES[@]}"; do names+=(! -iname "$n"); done
+  [ -L "$wt/$f" ] && return 0
+  if is_tool_dir "$f"; then
+    (cd "$wt" && find "./$f" -maxdepth 1 -type f "${names[@]}" -print0 2>/dev/null); return
+  elif in_tool_dir "$f"; then   # 逐檔列出的情況
+    is_tool_dir "${f%/*}" && [ ! -d "$wt/$f" ] || return 0
+    (cd "$wt" && find "./$f" -type f "${names[@]}" -print0 2>/dev/null); return
+  fi
+  for n in "${TOOL_DIRS[@]}"; do deep+=(-o -path "*/$n/*"); done
+  deep=(-type d \( "${deep[@]:1}" \) -prune)
+  # 先列檔名符合的檔案，再列目錄名符合的目錄（例如 prod.local/）裡的全部檔案；空目錄不會列出。
+  # 分兩次跑：同一個 find 又 -print0 又 -exec 時，兩邊的輸出可能交錯。
+  (cd "$wt" && find "./$f" "${deep[@]}" -o -type d "${names[@]}" -prune \
+       -o -type f "${names[@]}" -print0 2>/dev/null \
+    && find "./$f" "${deep[@]}" -o -type d "${names[@]}" -prune \
+       -exec sh -c 'find "$@" -type f -print0' _ {} + 2>/dev/null)
 }
 
 # 主 checkout 同一路徑有沒有內容相同的真副本。路徑上任何一層是 symlink 都不算：它可能指回
@@ -336,8 +347,13 @@ nested_worktrees() {
   return 0
 }
 
-# 把結果寫進 guard（空字串＝可以移除）、guard_why、guard_items。盤點與移除前各跑一次。
+# 以下兩個把結果寫進 guard（空字串＝可以移除）、guard_why、guard_items。盤點與移除前各跑一次。
 check_guards() {
+  check_repo_state "$1" "$2"
+  [ -n "$guard" ] || check_ignored "$1" "$2"
+}
+
+check_repo_state() {
   local wt="$1" parent="$2"
   guard=""; guard_why=""; guard_items=""
   if grep -qxF -- "$parent" "$TMP/fetch_failed.txt"; then
@@ -353,9 +369,14 @@ check_guards() {
   guard_items=$(hidden_files "$wt")
   if [ -n "$guard_items" ]; then
     guard="skip-hidden"
-    guard_why="有檔案標了 assume-unchanged／skip-worktree，git status 看不到修改（? 代表查詢失敗）"; return 0
+    guard_why="有檔案標了 assume-unchanged／skip-worktree，git status 看不到修改（? 代表查詢失敗）"
   fi
-  guard_items=$(ignored_user_files "$wt" "$parent")
+  return 0
+}
+
+check_ignored() {
+  guard=""; guard_why=""
+  guard_items=$(ignored_user_files "$1" "$2")
   if [ -n "$guard_items" ]; then
     guard="skip-ignored"
     guard_why="有被 gitignore 且無法確認可重建的檔案，移除會一起刪掉（? 代表查詢失敗）"
@@ -368,10 +389,11 @@ secure_evidence() {
   [ -z "$(evidence_files "$1")" ] || { [ -n "$EVIDENCE_DIR" ] && backup_evidence "$1"; }
 }
 
-# 緊接移除前的重查，結果同樣寫進 guard。慢的先做、HEAD 最後做，讓空檔盡量短。
+# 緊接移除前的重查，結果同樣寫進 guard。證據比對可能很久，所以忽略檔排在它之後，HEAD 最後。
+# 未追蹤檔與修改另有 git worktree remove 自己再擋一次。
 recheck_before_remove() {
   local wt="$1" parent="$2" sha="$3" now
-  check_guards "$wt" "$parent"
+  check_repo_state "$wt" "$parent"
   [ -z "$guard" ] || return 0
   if ! secure_evidence "$wt" >/dev/null; then
     guard="skip-evidence"; guard_why="證據在備份之後又有變動，備份不完整"; return 0
@@ -379,6 +401,8 @@ recheck_before_remove() {
   if ! now=$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null) || [ -n "$now" ]; then
     guard="skip-dirty"; guard_why="盤點後工作區有未提交的變更（或查詢失敗）"; return 0
   fi
+  check_ignored "$wt" "$parent"
+  [ -z "$guard" ] || return 0
   now=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || now=""
   if [ -z "$sha" ] || [ "$now" != "$sha" ]; then
     guard="skip-head"; guard_why="HEAD 和盤點時不同，可能有新的 commit"

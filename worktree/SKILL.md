@@ -143,9 +143,9 @@ Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`（全機）或 `/worktree 
 | `skip-hidden` | 有檔案標了 assume-unchanged／skip-worktree，git status 看不到修改 | 用 `git update-index --no-assume-unchanged`／`--no-skip-worktree` 取消後看 diff |
 | `skip-ignored` | 有看起來是使用者資料的忽略檔，例如 `.env.local` | 請使用者看過清單，搬走或確認不要後再處理 |
 
-忽略檔只有兩種不擋清理：名稱在腳本 `is_rebuildable` 名單內（`node_modules`、`.next`、`dist`、`__pycache__` 等可重建的），或主 checkout 同一路徑有內容相同的檔案。其餘都當成使用者資料。可重建目錄裡若有 `.env*`、`*.pem`、`*.key`、`*.local` 這類檔名（名單是腳本的 `USER_DATA_NAMES`，`.env.example` 等範本不算）也會保留；`node_modules`、`.next`、`.venv` 只看最上層。
+忽略檔只有兩種不擋清理：名稱在腳本 `is_rebuildable` 名單內（`node_modules`、`.next`、`dist`、`__pycache__` 等可重建的），或主 checkout 同一路徑有內容相同的檔案。其餘都當成使用者資料。可重建目錄裡若有 `.env*`、`*.pem`、`*.key`、`*.local` 這類名稱的檔案，或這類名稱的目錄裡有檔案（例如 `build/prod.local/token`），也會保留；名單是腳本的 `USER_DATA_NAMES`，`.env.example` 等範本不算。`node_modules`、`.next`、`.venv` 等工具目錄（`TOOL_DIRS`，含 `dist/node_modules` 這種巢狀的）只看直接放在最上層的檔案。
 
-只認檔名，所以 `dist/`、`build/`、`coverage/` 裡名字看不出來的檔案（例如 `coverage/筆記.md`）仍會一起刪掉。請使用者核准前，若清單裡有這些目錄，提醒一句。
+只認名稱，所以 `dist/`、`build/`、`coverage/` 裡名字看不出來的檔案（例如 `coverage/筆記.md`）仍會一起刪掉。請使用者核准前，若清單裡有這些目錄，提醒一句。
 
 **步驟：**
 

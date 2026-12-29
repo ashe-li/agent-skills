@@ -629,6 +629,9 @@ class FailClosedTest(unittest.TestCase):
             "build/.env.production", "dist/deep/er/server.KEY", "coverage/release.keystore",
             "dist/config.local.json", "node_modules/.env", ".venv/.env",
             "pages/[slug]/node_modules/.env",
+            "build/.envrc", "build/.env-production", "dist/.env_local",
+            "dist/node_modules/.env", "dist/x/.venv/a.key", "build/.turbo/.env",
+            "build/prod.local/token", "dist/a/.env.d/deep/token",
         ):
             with self.subTest(rel):
                 path = self.put(rel)
@@ -645,9 +648,11 @@ class FailClosedTest(unittest.TestCase):
             "dist/.env.example", "dist/.env.local.sample", "dist/node_modules/p/test.pem",
             "node_modules/pkg/.env", "node_modules/pkg/key.pem", ".next/standalone/.env",
             ".venv/lib/site-packages/certifi/cacert.pem", "node_modules/pkg/.git/HEAD",
-            "next-env.d.ts", ".eslintcache",
+            "next-env.d.ts", ".eslintcache", "dist/.envrc.example", "dist/.env.d.example/a.txt",
+            "dist/.venv/lib/x.local/a.py",
         ):
             self.put(rel)
+        (self.wt / "dist" / "empty.local").mkdir()  # 空目錄沒有東西會遺失
         self.put("dist/.env", "same")
         self.put("dist/.env", "same", base=self.world.repo)
         result = self.apply()
@@ -698,6 +703,23 @@ class FailClosedTest(unittest.TestCase):
                 self.assertTrue(late.exists(), result.stdout + result.stderr)
                 late.unlink()
                 shutil.rmtree(dest)
+
+    def test_ignored_file_written_during_final_evidence_compare_is_kept(self) -> None:
+        # 第一次 diff 是備份當下的比對，第二次是移除前的重查；在第二次進行中寫入。
+        self.exclude(".verification/", ".env*")
+        self.put(".verification/a.txt")
+        late, flag = self.wt / ".env.local", self.world.base / "first-diff"
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "diff"
+        stub.write_text(
+            f'#!/bin/sh\n[ -e "{flag}" ] && echo x > "{late}"\n: > "{flag}"\n'
+            'exec /usr/bin/diff "$@"\n'
+        )
+        stub.chmod(0o755)
+        result = self.world.run(
+            "--fetch", "--apply", "--evidence-dir", str(self.world.base / "evidence")
+        )
+        self.assertTrue(late.exists(), result.stdout + result.stderr)
+        self.assertIn(".env.local", result.stderr)
 
 
 if __name__ == "__main__":

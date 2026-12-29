@@ -623,6 +623,82 @@ class FailClosedTest(unittest.TestCase):
         self.assertTrue(inner.exists(), result.stdout + result.stderr)
         self.assertIn(str(inner), result.stderr)
 
+    def test_user_file_names_inside_ignored_build_dirs_are_kept(self) -> None:
+        self.exclude("dist/", "build/", "coverage/", "node_modules/", ".venv/")
+        for rel in (
+            "build/.env.production", "dist/deep/er/server.KEY", "coverage/release.keystore",
+            "dist/config.local.json", "node_modules/.env", ".venv/.env",
+            "pages/[slug]/node_modules/.env",
+        ):
+            with self.subTest(rel):
+                path = self.put(rel)
+                out = self.world.run().stdout
+                self.assertEqual(row_for(out, self.wt)[0], "skip-ignored", out)
+                self.assertIn(f"./{rel}", out)
+                path.unlink()
+        self.put("build/.env.production")
+        self.assert_kept("skip-ignored", "build/.env.production")
+
+    def test_templates_and_dependency_samples_do_not_block(self) -> None:
+        self.exclude("dist/", "node_modules/", ".next/", ".venv/", "next-env.d.ts", ".eslintcache")
+        for rel in (
+            "dist/.env.example", "dist/.env.local.sample", "dist/node_modules/p/test.pem",
+            "node_modules/pkg/.env", "node_modules/pkg/key.pem", ".next/standalone/.env",
+            ".venv/lib/site-packages/certifi/cacert.pem", "node_modules/pkg/.git/HEAD",
+            "next-env.d.ts", ".eslintcache",
+        ):
+            self.put(rel)
+        self.put("dist/.env", "same")
+        self.put("dist/.env", "same", base=self.world.repo)
+        result = self.apply()
+        self.assertFalse(self.wt.exists(), result.stdout + result.stderr)
+
+    def test_main_checkout_link_to_another_dir_in_worktree_is_not_a_copy(self) -> None:
+        self.exclude("*.local", "dist/")
+        self.put("secrets/.env.local")
+        self.put("dist/s/.env.local")
+        (self.world.repo / "secrets").symlink_to(self.wt / "dist" / "s")
+        self.assert_kept("skip-ignored", "secrets/.env.local")
+
+    def test_bare_repo_inside_build_dir_is_kept(self) -> None:
+        self.exclude("dist/")
+        bare = self.wt / "dist" / "mine.git"
+        self.git("clone", "-q", "--bare", str(self.world.repo), str(bare))
+        self.assert_kept("skip-nested", str(bare))
+
+    def test_commit_after_inventory_is_kept(self) -> None:
+        for key in ("det_pushed", "merged"):
+            with self.subTest(key):
+                wt = self.world.paths[key]
+                stub = Path(self.world.env["GH_STUB_DIR"]) / "cp"
+                stub.write_text(
+                    f'#!/bin/sh\ngit -C "{wt}" commit -q --allow-empty -m late\nexec /bin/cp "$@"\n'
+                )
+                stub.chmod(0o755)
+                result = self.world.run("--fetch", "--apply", "--only", str(wt))
+                self.assertEqual(row_for(result.stdout, wt)[0], "remove", result.stdout)
+                self.assertTrue(wt.exists(), result.stdout)
+                self.assertIn("HEAD", result.stderr)
+
+    def test_files_written_during_evidence_backup_are_kept(self) -> None:
+        # 只在備份證據那一次 cp 之後寫入。
+        self.exclude(".verification/", ".env*")
+        self.put(".verification/a.txt")
+        dest = self.world.base / "evidence"
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "cp"
+        for rel in (".env.local", ".verification/late.txt"):
+            with self.subTest(rel):
+                late = self.wt / rel
+                stub.write_text(
+                    '#!/bin/sh\n/bin/cp "$@" || exit 1\n'
+                    f'case "$*" in *.verification*) (sleep 0.2; echo x > "{late}") & wait;; esac\n'
+                )
+                stub.chmod(0o755)
+                result = self.world.run("--fetch", "--apply", "--evidence-dir", str(dest))
+                self.assertTrue(late.exists(), result.stdout + result.stderr)
+                late.unlink()
+                shutil.rmtree(dest)
+
 
 if __name__ == "__main__":
     unittest.main()

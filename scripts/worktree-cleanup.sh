@@ -39,11 +39,17 @@
 # 沒有旗標可以略過，要刪就先處理原因或手動移除：
 #   skip-fetch    該 repo fetch 失敗，origin ref 是舊的，不能判斷有沒有未推送（其他 repo 照常處理）
 #   skip-lsof     lsof 執行失敗或輸出不完整，不知道有沒有行程佔用（--kill-blockers 也不放行）
-#   skip-nested   裡面有另一個 worktree 或獨立 repo，移除外層會連內層一起刪掉
+#   skip-nested   裡面有另一個 worktree 或獨立 repo（含 bare repo），移除外層會連內層一起刪掉
 #   skip-hidden   有檔案標了 assume-unchanged／skip-worktree，修改不會出現在 git status
 #   skip-ignored  有看起來是使用者資料的忽略檔（例如 .env.local）
 # 忽略檔的分辨規則只有兩條，其餘一律當成使用者資料：名稱在 is_rebuildable 名單內（node_modules、
 # .next、dist、__pycache__ 這類可重建的），或是主 checkout 同一路徑有內容相同的檔案。
+# 可重建目錄裡再找 USER_DATA_NAMES 列的檔名（.env*、*.pem 等），找到就保留。取捨：
+#   - dist、build、coverage 整個找；node_modules、.next、.venv 這類工具目錄只看最上層，因為依賴套件
+#     自帶 .pem 樣本，Next.js standalone 也會複製 .env，全查會讓一般 worktree 都清不掉。
+#   - 只認檔名。dist/筆記.md 這種名字看不出來的，仍會跟著目錄一起刪掉。
+#   - 工具目錄裡的 repo 也不查（node_modules/<套件>/.git）。
+# 全部檢查在緊接移除前重做一次，但檢查與 git 真正刪除之間仍有極短的空檔，那時寫入的忽略檔擋不住。
 #
 # 硬規則（違反過會出事，不要改）：
 #   1. 只移除 worktree 目錄，永遠不刪 branch。2026-08-04 全機 sweep 誤清了一個含未推送
@@ -209,18 +215,67 @@ backup_evidence() {
 }
 
 # ── 移除前的最後把關：任何一項不通過就保留 ────────────────────────────────────────
+# 可重建目錄裡，檔名符合這些就當成使用者資料（不分大小寫）；TEMPLATE_NAMES 是範本，不算。
+USER_DATA_NAMES=('.env' '.env.*' '*.local' '*.local.*' '*.pem' '*.key' '*.keystore' '*.jks' '*.p12' '*.pfx')
+TEMPLATE_NAMES=('*.example' '*.sample' '*.template')
+
+# 工具專用的目錄本身。在路徑哪一層都算；裡面全是工具產生的東西。
+is_tool_dir() {
+  case "/$1" in
+    */node_modules|*/.next|*/.turbo|*/.venv|*/.husky/_) return 0 ;;
+    */__pycache__|*/.pytest_cache|*/.mypy_cache|*/.ruff_cache) return 0 ;;
+  esac
+  return 1
+}
+
+# $1 或它的任何一層上層是不是工具目錄。
+in_tool_dir() {
+  local d="$1"
+  while :; do
+    is_tool_dir "$d" && return 0
+    case "$d" in */*) d="${d%/*}" ;; *) return 1 ;; esac
+  done
+}
+
 # 忽略檔裡哪些可以重建。只放工具產生的東西；拿不準就不要加，漏列只會多保留。
 # $1 是 git status 回報的路徑，整個目錄被忽略時結尾帶 /。
 is_rebuildable() {
-  case "/$1/" in   # 工具專用的目錄名：在路徑哪一層都算（husky、venv 用自帶的 .gitignore，會逐檔列出）
-    */node_modules/*|*/.next/*|*/.turbo/*|*/.venv/*|*/.husky/_/*) return 0 ;;
-    */__pycache__/*|*/.pytest_cache/*|*/.mypy_cache/*|*/.ruff_cache/*) return 0 ;;
-  esac
+  in_tool_dir "${1%/}" && return 0   # husky、venv 用自帶的 .gitignore，會逐檔列出，所以要看上層
   case "/$1" in    # 一般名稱：整個目錄都被忽略才算，版控中的 build/ 裡放的 .env.local 不算
     */dist/|*/build/|*/coverage/) return 0 ;;
-    */.DS_Store|*.tsbuildinfo|*.pyc) return 0 ;;
+    */.DS_Store|*.tsbuildinfo|*.pyc|*/next-env.d.ts|*/.eslintcache) return 0 ;;
   esac
   return 1
+}
+
+# 從可重建的項目 $2 裡找出疑似使用者資料的檔案，以 NUL 分隔印出相對路徑。find 失敗回非 0。
+suspects_in() {
+  local wt="$1" f="${2%/}" n
+  local names=() skip=() scope=()
+  if is_tool_dir "$f"; then
+    scope=(-maxdepth 1)
+  elif in_tool_dir "$f"; then
+    # 逐檔列出的情況：只看直接放在工具目錄下的，更深的是依賴自帶的。
+    is_tool_dir "${f%/*}" && [ ! -d "$wt/$f" ] || return 0
+  else
+    scope=(-type d \( -name node_modules -o -name .next -o -name .venv \) -prune -o)
+  fi
+  [ -L "$wt/$f" ] && return 0
+  for n in "${USER_DATA_NAMES[@]}"; do names+=(-o -iname "$n"); done
+  for n in "${TEMPLATE_NAMES[@]}"; do skip+=(! -iname "$n"); done
+  # bash 3.2 展開可能為空的陣列要用 ${a[@]+...}，否則 set -u 會中止。
+  (cd "$wt" && find "./$f" ${scope[@]+"${scope[@]}"} -type f \( "${names[@]:1}" \) "${skip[@]}" -print0 2>/dev/null)
+}
+
+# 主 checkout 同一路徑有沒有內容相同的真副本。路徑上任何一層是 symlink 都不算：它可能指回
+# 待刪的 worktree，兩份其實是同一份或會一起消失。
+has_main_copy() {
+  local wt="$1" parent="$2" f="$3" root dir want
+  [ -f "$wt/$f" ] && [ -f "$parent/$f" ] && [ ! -L "$parent/$f" ] || return 1
+  root=$(cd "$parent" 2>/dev/null && pwd -P) || return 1
+  want="$root"; case "$f" in */*) want="$root/${f%/*}" ;; esac
+  dir=$(cd "$want" 2>/dev/null && pwd -P) || return 1
+  [ "$dir" = "$want" ] && cmp -s "$wt/$f" "$parent/$f"
 }
 
 # 列出移除後會遺失的忽略檔。.verification/ 由上面的證據流程處理；查詢失敗回一行 "?"。
@@ -232,11 +287,15 @@ ignored_user_files() {
   while IFS= read -r -d '' entry; do
     case "$entry" in '!! '*) f="${entry#'!! '}" ;; *) continue ;; esac
     case "/$f/" in */.verification/*) continue ;; esac
-    is_rebuildable "$f" && continue
+    if is_rebuildable "$f"; then
+      suspects_in "$wt" "$f" > "$TMP/suspects.bin" || printf '?（%s 查詢失敗）\n' "$f"
+      while IFS= read -r -d '' entry; do
+        has_main_copy "$wt" "$parent" "${entry#./}" || printf '%s\n' "$entry"
+      done < "$TMP/suspects.bin"
+      continue
+    fi
     [ -L "$wt/$f" ] && continue   # 移除只少一個連結；指向 worktree 內的內容會另外列出
-    # 主 checkout 那份若經由 symlink（檔案或上層目錄）指回這裡，就是同一個檔（-ef），不能算副本。
-    [ -f "$wt/$f" ] && [ ! -L "$parent/$f" ] && [ ! "$wt/$f" -ef "$parent/$f" ] \
-      && cmp -s "$wt/$f" "$parent/$f" && continue
+    has_main_copy "$wt" "$parent" "$f" && continue
     printf './%s\n' "$f"   # 前綴讓只有換行的檔名也不會變成空字串
   done < "$TMP/ignored.bin"
 }
@@ -254,12 +313,23 @@ hidden_files() {
   done || true
 }
 
-# 裡面的其他 worktree 或獨立 repo。現場用 find 找，盤點後才建立的也看得到；node_modules 這類
-# 大目錄不進去找，那裡只靠盤點清單。find 失敗回 "?"。
+# 裡面的其他 worktree 或獨立 repo。現場用 find 找，盤點後才建立的也看得到。node_modules、.next、
+# .venv 不進去找，那裡只靠盤點清單（只有已登記的 worktree，套件自帶的 .git 不算）。
+# bare repo 沒有 .git，用 HEAD 檔加上同層的 objects/、refs/ 認。find 失敗回 "?"。
 nested_worktrees() {
   local wt="$1" p
-  { find "$wt" -mindepth 2 \( -name node_modules -o -name .next -o -name .venv \) -prune \
-      -o -mindepth 2 -name .git -print -prune 2>/dev/null || echo "?"; } | sed 's|/\.git$||'
+  { (cd "$wt" && find . -path ./.git -prune \
+       -o \( -name node_modules -o -name .next -o -name .venv \) -prune \
+       -o -name .git -print -prune -o -name HEAD -print 2>/dev/null) || echo "?"; } \
+    | while IFS= read -r p; do
+        case "$p" in
+          */HEAD) p="${p%/HEAD}"
+                  [ -d "$wt/$p/objects" ] && [ -d "$wt/$p/refs" ] || continue ;;
+          */.git) p="${p%/.git}" ;;
+          *) echo "?"; continue ;;   # "?" 或檔名含換行
+        esac
+        printf '%s\n' "$wt/${p#./}"
+      done
   while IFS=$'\t' read -r p _; do
     case "$p" in "$wt"/*) [ -d "$p" ] && printf '%s\n' "$p" ;; esac
   done < "$TMP/worktrees.tsv"
@@ -289,6 +359,29 @@ check_guards() {
   if [ -n "$guard_items" ]; then
     guard="skip-ignored"
     guard_why="有被 gitignore 且無法確認可重建的檔案，移除會一起刪掉（? 代表查詢失敗）"
+  fi
+  return 0
+}
+
+# 沒有證據就直接通過；有就必須備份成功。已備份過時不覆寫，只比對，所以可以重複呼叫當驗證用。
+secure_evidence() {
+  [ -z "$(evidence_files "$1")" ] || { [ -n "$EVIDENCE_DIR" ] && backup_evidence "$1"; }
+}
+
+# 緊接移除前的重查，結果同樣寫進 guard。慢的先做、HEAD 最後做，讓空檔盡量短。
+recheck_before_remove() {
+  local wt="$1" parent="$2" sha="$3" now
+  check_guards "$wt" "$parent"
+  [ -z "$guard" ] || return 0
+  if ! secure_evidence "$wt" >/dev/null; then
+    guard="skip-evidence"; guard_why="證據在備份之後又有變動，備份不完整"; return 0
+  fi
+  if ! now=$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null) || [ -n "$now" ]; then
+    guard="skip-dirty"; guard_why="盤點後工作區有未提交的變更（或查詢失敗）"; return 0
+  fi
+  now=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || now=""
+  if [ -z "$sha" ] || [ "$now" != "$sha" ]; then
+    guard="skip-head"; guard_why="HEAD 和盤點時不同，可能有新的 commit"
   fi
   return 0
 }
@@ -565,7 +658,7 @@ while IFS=$'\t' read -r wt parent branch wstate <&3; do
   report_row
   if [ "$action" = "remove" ]; then
     n_remove=$((n_remove + 1))
-    printf '%s\t%s\t%s\n' "$wt" "$parent" "$branch" >> "$removable_list"
+    printf '%s\t%s\t%s\t%s\n' "$wt" "$parent" "$branch" "$head_sha" >> "$removable_list"
   else
     n_keep=$((n_keep + 1))
   fi
@@ -596,9 +689,9 @@ fi
 if [ -n "$ONLY_LIST" ]; then
   printf '%s' "$ONLY_LIST" > "$TMP/only.txt"
   : > "$TMP/removable_only.txt"
-  while IFS=$'\t' read -r wt parent branch; do
+  while IFS=$'\t' read -r wt parent branch head_sha; do
     if grep -qxF -- "$wt" "$TMP/only.txt"; then
-      printf '%s\t%s\t%s\n' "$wt" "$parent" "$branch" >> "$TMP/removable_only.txt"
+      printf '%s\t%s\t%s\t%s\n' "$wt" "$parent" "$branch" "$head_sha" >> "$TMP/removable_only.txt"
     else
       echo "略過（重新判定為 remove，但不在 --only 核准清單內）：$wt  [$branch]"
     fi
@@ -620,7 +713,7 @@ cut -f1 "$removable_list" | sed 's/^/  - /'
 echo
 
 removed=0; failed=0
-while IFS=$'\t' read -r wt parent branch; do
+while IFS=$'\t' read -r wt parent branch head_sha; do
   # 先 kill 行程再刪目錄。反過來做的話，行程的 cwd 已是 unlinked inode，它照樣 mkdir .next
   # 把目錄重建出來，會浪費一輪「刪掉了嗎？怎麼又在？」。
   if [ "$KILL_BLOCKERS" -eq 1 ]; then
@@ -638,17 +731,15 @@ while IFS=$'\t' read -r wt parent branch; do
     echo "  [已不存在] $wt"
     continue
   fi
-  # 盤點到移除之間可能又寫進新檔案或證據，所以這裡重查一次，不沿用盤點時的結果。
-  check_guards "$wt" "$parent"
+  if ! secure_evidence "$wt"; then
+    echo "  [失敗] $wt —— .verification/ 的證據沒有備份成功，保留不移除" >&2
+    failed=$((failed + 1)); continue
+  fi
+  # 盤點與備份都要時間，期間可能又寫進東西，所以全部重查，而且排在備份之後、緊接移除之前。
+  recheck_before_remove "$wt" "$parent" "$head_sha"
   if [ -n "$guard" ]; then
     { echo "  [失敗] $wt —— 盤點後狀態改變，保留不移除"; print_guard "    "; } >&2
     failed=$((failed + 1)); continue
-  fi
-  if [ -n "$(evidence_files "$wt")" ]; then
-    if [ -z "$EVIDENCE_DIR" ] || ! backup_evidence "$wt"; then
-      echo "  [失敗] $wt —— .verification/ 的證據沒有備份成功，保留不移除" >&2
-      failed=$((failed + 1)); continue
-    fi
   fi
   # git 自己的髒目錄檢查也受 status.showUntrackedFiles 影響，明帶設定才擋得住。
   if git -C "$parent" -c status.showUntrackedFiles=all worktree remove "$wt" 2>/dev/null; then

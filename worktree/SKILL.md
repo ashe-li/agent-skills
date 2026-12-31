@@ -133,6 +133,20 @@ Tip: 有 MERGED/CLOSED 的 PR → `/worktree cleanup`（全機）或 `/worktree 
 
 腳本是 `~/Documents/agent-skills/scripts/worktree-cleanup.sh`（在 agent-skills repo 根目錄，不在本 skill 目錄下）。**先讀它的檔頭註解**，了解旗標與硬規則：dry-run 預設；`--fetch --apply` 才動作；`--only <path>`（可重複）限定 apply 只動核准過的路徑；`--du` 加算磁碟用量；`--kill-blockers` 連佔用行程一起清；`--evidence-dir <絕對路徑>` 先備份 `.verification/` 並比對一致才移除（不帶時，有證據檔的 worktree 標 `skip-evidence` 並保留；只備份最上層；其他位置的 `.verification`、含 symlink 的證據一律保留、要手動處理；`node_modules`、`.next`、`.venv` 裡面不查）；`--root` 覆寫找主 repo 的根目錄。腳本除了 PR 狀態與工作區乾淨，還驗「有無未推送 commit」與「有無行程以該 worktree 為 cwd」，並且**永遠不刪 branch**。不需要先 cd 到任何 repo。
 
+檢查失敗或看不到時一律保留，沒有旗標可以略過，原因印在該列下方：
+
+| 動作 | 為什麼保留 | 怎麼處理 |
+|------|-----------|----------|
+| `skip-fetch` | 該 repo fetch 失敗，origin ref 是舊的 | 修好網路或認證再跑；其他 repo 不受影響 |
+| `skip-lsof` | lsof 失敗或輸出不完整，不知道有沒有行程佔用（`--kill-blockers` 也不放行） | 先讓 `lsof -d cwd` 能正常執行 |
+| `skip-nested` | 裡面有另一個 worktree 或獨立 repo（含 bare repo），會一起被刪；`node_modules`、`.next`、`.venv` 裡的獨立 repo 不查 | 先處理內層 |
+| `skip-hidden` | 有檔案標了 assume-unchanged／skip-worktree，git status 看不到修改 | 用 `git update-index --no-assume-unchanged`／`--no-skip-worktree` 取消後看 diff |
+| `skip-ignored` | 有看起來是使用者資料的忽略檔，例如 `.env.local` | 請使用者看過清單，搬走或確認不要後再處理 |
+
+忽略檔只有兩種不擋清理：名稱在腳本 `is_rebuildable` 名單內（`node_modules`、`.next`、`dist`、`__pycache__` 等可重建的），或主 checkout 同一路徑有內容相同的檔案。其餘都當成使用者資料。可重建目錄裡若有 `.env*`、`*.pem`、`*.key`、`*.local` 這類名稱的檔案，或這類名稱的目錄裡有檔案（例如 `build/prod.local/token`），也會保留；名單是腳本的 `USER_DATA_NAMES`，`.env.example` 等範本不算。`node_modules`、`.next`、`.venv` 等工具目錄（`TOOL_DIRS`，含 `dist/node_modules` 這種巢狀的）只看直接放在最上層的檔案。
+
+只認名稱，所以 `dist/`、`build/`、`coverage/` 裡名字看不出來的檔案（例如 `coverage/筆記.md`）仍會一起刪掉。腳本輸出不會列出這些目錄，所以請使用者核准前固定提醒這一點。行程佔用也只在開頭掃一次，之後才啟動的不會發現。
+
 **步驟：**
 
 1. **dry-run**：`bash ~/Documents/agent-skills/scripts/worktree-cleanup.sh`（不加 `--apply`；要磁碟用量再加 `--du`）。腳本若以 exit 3 中止（PR 查詢整排失敗），先修 gh 認證再跑，不要把壞掉的清單交給使用者。

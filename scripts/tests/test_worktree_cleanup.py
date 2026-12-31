@@ -388,12 +388,13 @@ class EvidenceTest(unittest.TestCase):
 
     def test_evidence_with_symlink_is_refused(self) -> None:
         # 證據只是連結，實際內容在 .verification 外面的 ignored 目錄；相對與絕對路徑都要擋。
-        (self.world.repo / ".git" / "info" / "exclude").write_text(".verification/\ntmp/\n")
-        raw = self.wt / "tmp" / "raw.txt"
+        # 用 dist/（可重建名單）才走得到 symlink 這一關，其他目錄會先被 skip-ignored 擋下。
+        (self.world.repo / ".git" / "info" / "exclude").write_text(".verification/\ndist/\n")
+        raw = self.wt / "dist" / "raw.txt"
         raw.parent.mkdir()
         raw.write_text("raw")
         link = self.proof.parent / "link.txt"
-        for target in (Path("../../tmp/raw.txt"), raw):
+        for target in (Path("../../dist/raw.txt"), raw):
             with self.subTest(target=target):
                 link.unlink(missing_ok=True)
                 link.symlink_to(target)
@@ -409,6 +410,324 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(row_for(result.stdout, self.wt)[0], "skip-evidence")
         self.assertIn("apps/web/.verification", result.stdout)
         self.assertEqual(nested.read_text(), "nested")
+
+
+LSOF_FAILS = "#!/bin/sh\nexit 1\n"
+# 只吐出別人的 cwd、沒有腳本自己：輸出不完整，不能當成掃描成功。
+LSOF_PARTIAL = "#!/bin/sh\nprintf 'p1\\nfcwd\\nn/\\n'\n"
+# 輸出看起來完整但 exit code 非 0。$PPID 是呼叫它的腳本。
+LSOF_NONZERO = "#!/bin/sh\nprintf 'p%s\\nfcwd\\nn/\\n' \"$PPID\"\nexit 1\n"
+
+
+class FailClosedTest(unittest.TestCase):
+    """檢查失敗或看不到的東西一律保留。2026-12-29 逐項重現過誤刪。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.world = World(Path(os.path.realpath(self._tmp.name)))
+        self.wt = self.world.paths["merged"]
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        return git(*args, cwd=cwd or self.wt, env=self.world.env)
+
+    def exclude(self, *patterns: str) -> None:
+        text = "".join(f"{p}\n" for p in patterns)
+        (self.world.repo / ".git" / "info" / "exclude").write_text(text)
+
+    def put(self, rel: str, text: str = "mine", base: Path | None = None) -> Path:
+        path = (base or self.wt) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def apply(self) -> subprocess.CompletedProcess:
+        result = self.world.run("--fetch", "--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def assert_kept(self, action: str, reason: str) -> None:
+        """merged 要保留並印出原因；同一批沒問題的 det_pushed 照常移除。"""
+        result = self.apply()
+        self.assertTrue(self.wt.exists(), result.stdout)
+        self.assertEqual(row_for(result.stdout, self.wt)[0], action, result.stdout)
+        self.assertIn(reason, result.stdout)
+        self.assertFalse(self.world.paths["det_pushed"].exists(), result.stdout)
+
+    def test_fetch_failure_keeps_that_repo_only(self) -> None:
+        w = self.world
+        other = w._wt("other", w.repo2, w.root / "repo2-det", "--detach")
+        shutil.rmtree(w.base / "remotes" / "github.com" / "fake" / "repo.git")
+        result = self.apply()
+        for key in ("det_pushed", "merged"):
+            self.assertTrue(w.paths[key].exists(), key)
+            self.assertEqual(row_for(result.stdout, w.paths[key])[0], "skip-fetch")
+        self.assertIn("fetch 失敗", result.stdout)
+        self.assertFalse(other.exists(), result.stdout)
+
+    def assert_lsof_blocks(self, body: str) -> None:
+        w = self.world
+        stub = Path(w.env["GH_STUB_DIR"]) / "lsof"
+        stub.write_text(body)
+        stub.chmod(0o755)
+        result = w.run("--fetch", "--apply", "--kill-blockers")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for key in ("det_pushed", "merged"):
+            self.assertTrue(w.paths[key].exists(), key)
+            self.assertEqual(row_for(result.stdout, w.paths[key])[0], "skip-lsof")
+
+    def test_lsof_failure_keeps_everything(self) -> None:
+        self.assert_lsof_blocks(LSOF_FAILS)
+
+    def test_lsof_partial_output_keeps_everything(self) -> None:
+        self.assert_lsof_blocks(LSOF_PARTIAL)
+
+    def test_lsof_nonzero_exit_keeps_everything(self) -> None:
+        self.assert_lsof_blocks(LSOF_NONZERO)
+
+    def test_ignored_user_file_is_kept(self) -> None:
+        self.exclude(".env*", "notes/")
+        for rel in (".env.local", "notes/我的 筆記.txt"):
+            with self.subTest(rel):
+                self.exclude(".env*", "notes/")
+                path = self.put(rel)
+                out = self.world.run().stdout
+                self.assertEqual(row_for(out, self.wt)[0], "skip-ignored", out)
+                self.assertIn(rel.split("/")[0], out)
+                path.unlink()
+        self.put(".env.local")
+        self.assert_kept("skip-ignored", ".env.local")
+
+    def test_ignored_file_differing_from_main_checkout_is_kept(self) -> None:
+        self.exclude(".env.local")
+        self.put(".env.local", "main", base=self.world.repo)
+        self.put(".env.local", "changed")
+        self.assert_kept("skip-ignored", ".env.local")
+
+    def test_main_checkout_symlink_back_into_worktree_is_not_a_copy(self) -> None:
+        self.exclude(".env.local")
+        (self.world.repo / ".env.local").symlink_to(self.put(".env.local"))
+        self.assert_kept("skip-ignored", ".env.local")
+
+    def test_user_file_inside_tracked_build_dir_is_kept(self) -> None:
+        self.exclude(".env.local")
+        self.put("build/.env.local")
+        self.put("build/keep.txt")
+        self.git("add", "build/keep.txt")
+        self.git("commit", "-q", "-m", "build")
+        self.git("push", "-q", "origin", "HEAD:main", "--force")
+        self.assert_kept("skip-ignored", "build/.env.local")
+
+    def test_rebuildable_and_duplicated_ignored_files_do_not_block(self) -> None:
+        self.exclude("node_modules", ".next/", "dist/", "*.tsbuildinfo", "__pycache__/", ".env.local")
+        for rel in (
+            "node_modules/a/index.js", "apps/web/node_modules/b.js", ".next/BUILD_ID",
+            "dist/a.js", "tsconfig.tsbuildinfo", "x/__pycache__/a.pyc", ".husky/_/h",
+        ):
+            self.put(rel)
+        self.put(".husky/_/.gitignore", "*")  # husky 與 venv 用自帶的 .gitignore 忽略自己
+        self.put(".env.local", "same", base=self.world.repo)
+        self.put(".env.local", "same")
+        result = self.apply()
+        self.assertFalse(self.wt.exists(), result.stdout + result.stderr)
+
+    def test_worktree_containing_another_worktree_is_kept(self) -> None:
+        # 放在可重建名單的目錄裡，確認擋下來的是巢狀檢查而不是忽略檔檢查。
+        self.exclude("dist/")
+        inner = self.world._wt("inner", self.world.repo, self.wt / "dist" / "in", "-b", "feat/in")
+        wip = self.put("wip.txt", base=inner)
+        self.assert_kept("skip-nested", str(inner))
+        self.assertEqual(wip.read_text(), "mine")
+
+    def test_untracked_file_hidden_by_config_is_dirty(self) -> None:
+        self.git("config", "status.showUntrackedFiles", "no")
+        path = self.put("new.txt")
+        result = self.apply()
+        self.assertEqual(row_for(result.stdout, self.wt)[0], "skip-dirty")
+        self.assertEqual(path.read_text(), "mine")
+
+    def test_modification_hidden_by_index_flag_is_kept(self) -> None:
+        for flag in ("assume-unchanged", "skip-worktree"):
+            with self.subTest(flag):
+                self.git("update-index", f"--{flag}", "README")
+                self.put("README", "edited")
+                out = self.world.run().stdout
+                self.assertEqual(row_for(out, self.wt)[0], "skip-hidden", out)
+                self.git("update-index", f"--no-{flag}", "README")
+        self.git("update-index", "--assume-unchanged", "README")
+        self.assert_kept("skip-hidden", "README")
+
+    def test_sparse_checkout_absent_files_do_not_block(self) -> None:
+        self.git("update-index", "--skip-worktree", "README")
+        (self.wt / "README").unlink()
+        self.apply()
+        self.assertFalse(self.wt.exists())
+
+    def test_file_appearing_after_inventory_is_kept(self) -> None:
+        # 盤點之後才寫入：借 `cp`（--only 收斂清單時才呼叫）當作兩個階段之間的時間點。
+        self.exclude(".env.local")
+        target = self.wt / ".env.local"
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "cp"
+        stub.write_text(f'#!/bin/sh\necho late > "{target}"\nexec /bin/cp "$@"\n')
+        stub.chmod(0o755)
+        result = self.world.run("--fetch", "--apply", "--only", str(self.wt))
+        self.assertEqual(row_for(result.stdout, self.wt)[0], "remove", result.stdout)
+        self.assertTrue(target.exists(), result.stdout)
+        self.assertIn(".env.local", result.stderr)
+
+    def test_main_checkout_reached_through_symlinked_dir_is_not_a_copy(self) -> None:
+        self.exclude("*.local")
+        self.put("secrets/.env.local")
+        (self.world.repo / "secrets").symlink_to(self.wt / "secrets")
+        self.assert_kept("skip-ignored", ".env.local")
+
+    def test_ignored_symlink_does_not_block(self) -> None:
+        # 移除只會少一個連結，內容在別處。
+        self.exclude(".env.local")
+        (self.wt / ".env.local").symlink_to(self.put(".env.local", base=self.world.repo))
+        self.apply()
+        self.assertFalse(self.wt.exists())
+        self.assertTrue((self.world.repo / ".env.local").exists())
+
+    def test_filenames_with_newlines_are_not_missed(self) -> None:
+        self.exclude("*")
+        self.put("\n")
+        self.assertEqual(row_for(self.world.run().stdout, self.wt)[0], "skip-ignored")
+        (self.wt / "\n").unlink()
+        self.put("a\nb.txt", "v1")
+        self.git("add", "-f", "a\nb.txt")
+        self.git("commit", "-q", "-m", "newline")
+        self.git("push", "-q", "origin", "HEAD:main", "--force")
+        self.git("update-index", "--assume-unchanged", "a\nb.txt")
+        self.put("a\nb.txt", "edited")
+        self.assert_kept("skip-hidden", "b.txt")
+
+    def test_standalone_repo_inside_build_dir_is_kept(self) -> None:
+        self.exclude("dist/")
+        inner = self.wt / "dist" / "deep" / "clone"
+        self.git("init", "-q", str(inner))
+        self.assert_kept("skip-nested", str(inner))
+
+    def test_worktree_added_after_inventory_is_kept(self) -> None:
+        self.exclude("dist/")
+        inner = self.wt / "dist" / "late"
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "cp"
+        stub.write_text(
+            f'#!/bin/sh\ngit -C "{self.world.repo}" worktree add -q --detach "{inner}" main\n'
+            'exec /bin/cp "$@"\n'
+        )
+        stub.chmod(0o755)
+        result = self.world.run("--fetch", "--apply", "--only", str(self.wt))
+        self.assertTrue(inner.exists(), result.stdout + result.stderr)
+        self.assertIn(str(inner), result.stderr)
+
+    def test_user_file_names_inside_ignored_build_dirs_are_kept(self) -> None:
+        self.exclude("dist/", "build/", "coverage/", "node_modules/", ".venv/")
+        for rel in (
+            "build/.env.production", "dist/deep/er/server.KEY", "coverage/release.keystore",
+            "dist/config.local.json", "node_modules/.env", ".venv/.env",
+            "pages/[slug]/node_modules/.env",
+            "build/.envrc", "build/.env-production", "dist/.env_local",
+            "dist/node_modules/.env", "dist/x/.venv/a.key", "build/.turbo/.env",
+            "build/prod.local/token", "dist/a/.env.d/deep/token",
+        ):
+            with self.subTest(rel):
+                path = self.put(rel)
+                out = self.world.run().stdout
+                self.assertEqual(row_for(out, self.wt)[0], "skip-ignored", out)
+                self.assertIn(f"./{rel}", out)
+                path.unlink()
+        self.put("build/.env.production")
+        self.assert_kept("skip-ignored", "build/.env.production")
+
+    def test_templates_and_dependency_samples_do_not_block(self) -> None:
+        self.exclude("dist/", "node_modules/", ".next/", ".venv/", "next-env.d.ts", ".eslintcache")
+        for rel in (
+            "dist/.env.example", "dist/.env.local.sample", "dist/node_modules/p/test.pem",
+            "node_modules/pkg/.env", "node_modules/pkg/key.pem", ".next/standalone/.env",
+            ".venv/lib/site-packages/certifi/cacert.pem", "node_modules/pkg/.git/HEAD",
+            "next-env.d.ts", ".eslintcache", "dist/.envrc.example", "dist/.env.d.example/a.txt",
+            "dist/.venv/lib/x.local/a.py",
+        ):
+            self.put(rel)
+        (self.wt / "dist" / "empty.local").mkdir()  # 空目錄沒有東西會遺失
+        self.put("dist/.env", "same")
+        self.put("dist/.env", "same", base=self.world.repo)
+        result = self.apply()
+        self.assertFalse(self.wt.exists(), result.stdout + result.stderr)
+
+    def test_main_checkout_link_to_another_dir_in_worktree_is_not_a_copy(self) -> None:
+        self.exclude("*.local", "dist/")
+        self.put("secrets/.env.local")
+        self.put("dist/s/.env.local")
+        (self.world.repo / "secrets").symlink_to(self.wt / "dist" / "s")
+        self.assert_kept("skip-ignored", "secrets/.env.local")
+
+    def test_bare_repo_inside_build_dir_is_kept(self) -> None:
+        self.exclude("dist/")
+        bare = self.wt / "dist" / "mine.git"
+        self.git("clone", "-q", "--bare", str(self.world.repo), str(bare))
+        self.assert_kept("skip-nested", str(bare))
+
+    def test_bare_repo_under_path_with_newline_is_kept(self) -> None:
+        # 逐行讀 find 輸出時，這條路徑會被拆成兩個看似無關的 HEAD。
+        self.exclude("dist/")
+        bare = self.wt / "dist" / "HEAD\nx" / "mine.git"
+        bare.parent.mkdir(parents=True)
+        self.git("clone", "-q", "--bare", str(self.world.repo), str(bare))
+        self.assert_kept("skip-nested", "x/mine.git")
+
+    def test_commit_after_inventory_is_kept(self) -> None:
+        for key in ("det_pushed", "merged"):
+            with self.subTest(key):
+                wt = self.world.paths[key]
+                stub = Path(self.world.env["GH_STUB_DIR"]) / "cp"
+                stub.write_text(
+                    f'#!/bin/sh\ngit -C "{wt}" commit -q --allow-empty -m late\nexec /bin/cp "$@"\n'
+                )
+                stub.chmod(0o755)
+                result = self.world.run("--fetch", "--apply", "--only", str(wt))
+                self.assertEqual(row_for(result.stdout, wt)[0], "remove", result.stdout)
+                self.assertTrue(wt.exists(), result.stdout)
+                self.assertIn("HEAD", result.stderr)
+
+    def test_files_written_during_evidence_backup_are_kept(self) -> None:
+        # 只在備份證據那一次 cp 之後寫入。
+        self.exclude(".verification/", ".env*")
+        self.put(".verification/a.txt")
+        dest = self.world.base / "evidence"
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "cp"
+        for rel in (".env.local", ".verification/late.txt"):
+            with self.subTest(rel):
+                late = self.wt / rel
+                stub.write_text(
+                    '#!/bin/sh\n/bin/cp "$@" || exit 1\n'
+                    f'case "$*" in *.verification*) (sleep 0.2; echo x > "{late}") & wait;; esac\n'
+                )
+                stub.chmod(0o755)
+                result = self.world.run("--fetch", "--apply", "--evidence-dir", str(dest))
+                self.assertTrue(late.exists(), result.stdout + result.stderr)
+                late.unlink()
+                shutil.rmtree(dest)
+
+    def test_ignored_file_written_during_final_evidence_compare_is_kept(self) -> None:
+        # 第一次 diff 是備份當下的比對，第二次是移除前的重查；在第二次進行中寫入。
+        self.exclude(".verification/", ".env*")
+        self.put(".verification/a.txt")
+        late, flag = self.wt / ".env.local", self.world.base / "first-diff"
+        stub = Path(self.world.env["GH_STUB_DIR"]) / "diff"
+        stub.write_text(
+            f'#!/bin/sh\n[ -e "{flag}" ] && echo x > "{late}"\n: > "{flag}"\n'
+            'exec /usr/bin/diff "$@"\n'
+        )
+        stub.chmod(0o755)
+        result = self.world.run(
+            "--fetch", "--apply", "--evidence-dir", str(self.world.base / "evidence")
+        )
+        self.assertTrue(late.exists(), result.stdout + result.stderr)
+        self.assertIn(".env.local", result.stderr)
 
 
 if __name__ == "__main__":

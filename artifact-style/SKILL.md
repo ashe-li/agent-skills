@@ -1,6 +1,6 @@
 ---
 name: "artifact-style"
-description: "使用者只要提到 Artifact（做、改、看、分享，或說「做成一頁」「做個網頁給我看」），或你打算把成品做成 Artifact 時，就載入這個技能。要做新的或大改時，動手前先用一句話問「要不要試用晨報風格的互動解說版型？」；看、分享、小改則先做完再問。得到同意才套用。版型是：米白紙面、襯線大標題、一筆手繪線、三欄摘要，下半部是能邊讀邊操作圖的長文。同一段對話答過就照那個答案；排程或沒人在場時不問也不套用；使用者已指定別的風格時照使用者的。解說、教學、研究說明類套用完整版型；報告、摘要、清單、儀表板類只套上半部和外觀；簡報、試算表、Claude Doc 有自己的格式，也先問一句，同意後只借用配色、標題和語氣。聊天裡幾句話就能答完、也沒提到 Artifact 的問題不要用。"
+description: "使用者只要提到 Artifact（做、改、看、分享，或說「做成一頁」「做個網頁給我看」），或你打算把成品做成 Artifact 時，就載入這個技能。要做新的或大改時，動手前先用一句話問「要不要試用晨報風格的互動解說版型？」；看、分享、小改則先做完再問。得到同意才套用。版型是：米白紙面、襯線大標題、一張能操作的手繪圖（線、一群點、時間軸、長短、前後對照、路線，依題目六選一）、2–4 欄摘要，下半部是能邊讀邊操作圖的長文。同一段對話答過就照那個答案；排程或沒人在場時不問也不套用；使用者已指定別的風格時照使用者的。解說、教學、研究說明類套用完整版型；報告、摘要、清單、儀表板類只套上半部和外觀；簡報、試算表、Claude Doc 有自己的格式，也先問一句，同意後只借用配色、標題和語氣。聊天裡幾句話就能答完、也沒提到 Artifact 的問題不要用。"
 ---
 
 # Artifact 風格：晨報的外觀，加上能動手的解說
@@ -20,9 +20,9 @@ description: "使用者只要提到 Artifact（做、改、看、分享，或說
 | 簡報、試算表、Claude Doc | 用它們自己的格式，只借配色、一句話標題和語氣，並先說明版型不能整套搬過去 |
 
 ## 怎麼開始
-1. 先把文末附錄的兩個檔案取出來（SKILL 換成這份 SKILL.md 的路徑；找不到路徑就照抄）：
+1. 先把文末附錄的兩個檔案取到一個新的暫存資料夾，指令會印出它的路徑（SKILL 換成這份 SKILL.md 的路徑；找不到路徑就照抄）：
    ```bash
-   python3 -c 'import re,sys;[open(n,"w",encoding="utf8").write(b) for n,b in re.findall(r"(?ms)^````\w+ (\S+)\n(.*?)^````$",open(sys.argv[1],encoding="utf8").read())]' SKILL
+   python3 -c 'import os,re,sys,tempfile;d=tempfile.mkdtemp();print(d);[open(os.path.join(d,n),"w",encoding="utf8").write(b) for n,b in re.findall(r"(?ms)^````\w+ (\S+)\n(.*?)^````$",open(sys.argv[1],encoding="utf8").read())]' SKILL
    ```
    然後複製 `template.html`，只換 `{{TITLE}}`、`{{SEARCH}}`、`{{CSS}}`、`{{TOP}}`、`{{BODY}}`、`{{JS}}` 六處。kit 的 CSS 和 JS 不要重打也不要改。用一支小腳本把你寫的幾段塞進去最省事。
 2. 動筆前先列一條鏈：一個看得到的現象 → 它引出的問題 → 圖 → 圖留下的下一個問題 → 下一張圖。5–7 節，一節一個觀念。不是從上一張圖長出來的題目（旁支、延伸閱讀、工具設定）整段不寫。
@@ -34,9 +34,24 @@ description: "使用者只要提到 Artifact（做、改、看、分享，或說
 
 - **小字一行** `.date`：主題和寫給誰，例如「重試風暴（Retry storm） · 給寫過前端的人」。
 - **一句標題** `h1`：像朋友轉述給你聽的一句話，直接講出最特別的那件事，12–28 個字，有逗號有句點。不要用名詞當標題，不要只喊術語，不下命令。
-- **一筆手繪線** `figure.land`：一條從左到右不斷的線，高低就是這題真正的量（負載、時間、分數），用同一組模擬函式算出來。線上 3 顆點，剛好落在下面三欄的上方。整張最多一個陶土色的東西（最高點的太陽、一段最陡的線）。沒有框、沒有底色、沒有座標軸，只在點旁邊標一個帶單位的數字（「103 個連著」），讓人知道高低代表什麼。不要為了好看畫不存在的起伏。
-- **三欄** `.acts`：這條線的三段。每欄一個粗體短標（時間、階段或條件），一句從資料來的話。三欄裡至少有一個 `.do` 或 `.see`，讓線跟著動；三欄的句子寫明條件，線動了以後也不能說錯。
-- 下半部第一張圖不要把這條線再畫一次。
+- **一張能操作的圖** `figure.land`：從下面六種挑一種，用同一組模擬函式算出來。沒有框、沒有底色、沒有座標軸，數字帶單位、直接寫在它量的東西旁邊。整張最多一個陶土色的主角。不畫不存在的起伏，不湊數量。
+- **摘要** `.acts`：2–4 欄，跟著圖的內容分（時間段、階段、對象、兩種做法），不用硬湊三欄。每欄一個粗體短標，一到兩句從資料來的話。至少兩欄有 `.do` 或 `.see`，按了圖就切到那一欄講的狀態；句子寫明條件，圖動了以後也不能說錯。
+
+### 先看題目在比什麼，再挑圖
+| 讀者要看懂的是 | 用 | 讀者怎麼碰它 |
+|---|---|---|
+| 一個量連續地高高低低 | 線 `ink()` | 拉滑桿，看高度變 |
+| 有幾個、佔多少、誰被影響 | 一群點 `crowd()` | 拉滑桿或切換，看哪些點變色 |
+| 誰先誰後、誰在等誰 | 時間軸 `lanes()` | 拖時間線，看那一刻誰在做事 |
+| 差幾倍、省了多少 | 長短 `bars()` | 切換做法，虛線留著原本的長度 |
+| 改之前和改之後、兩種做法 | 前後對照 `split()` | 拖中間那條線，把另一邊拉出來 |
+| 經過哪幾站、卡在哪 | 路線 `route()` | 按「下一步」，看它走到哪 |
+
+- 線不是預設。只有那個量真的連續變化時才用線；拿不準時，問自己「拿掉高低，這題還講得通嗎」，講得通就換別種。
+- 同一段對話做過別頁，這次換一種。題目真的只適合同一種時才重複，並跟使用者說一聲。
+- 圖本身一定有一個能碰的東西（滑桿、切換、拖曳、按鈕），不能只靠摘要裡的字。
+- 下半部第一張圖不要跟這張用同一種。
+- 六種都不合適，就用 `ink()`、`pen()`、`box()` 自己畫，照「圖」那一節的規則。
 
 ## 圖
 圖直接畫在紙上，像用一支筆畫出來的。想像把圖縮到手機那麼大，主角還是一眼就看到。
@@ -80,13 +95,54 @@ description: "使用者只要提到 Artifact（做、改、看、分享，或說
 - 「一套固定的」「一直」「永遠」「幾乎」「全部」「只能」這種話要有根據，沒有就改寫。
 
 ## kit 用法
-`{{TOP}}`：
+`{{TOP}}`（中間的 `figure` 換成下面六種之一，`.acts` 放 2–4 個 `div`）：
 ```html
 <p class="date">主題 · 給誰看</p>
 <h1>一句像朋友說的標題，講出最特別的那件事。</h1>
-<figure class="land" id="land" aria-label="這條線畫的是什麼"><div class="card"><div class="pic"></div></div></figure>
-<div class="acts"><div><b>0–10 秒</b><p>一句話。</p></div><div><b>10–30 秒</b><p>…</p></div><div><b>30 秒以後</b><p>…</p></div></div>
+<figure class="land" id="land" aria-label="這張圖畫的是什麼">…</figure>
+<div class="acts"><div><b>短標</b><p>一句話，<button class="do" data-fig="land" data-set="n=40">拉到 40</button>。</p></div><div><b>短標</b><p>…</p></div></div>
 ```
+六種 `figure` 的內容：
+```html
+<!-- 線 -->
+<div class="card"><div class="pic"></div></div>
+<div class="params"><div class="param" data-param="n" data-label="同時重試" data-min="10" data-max="100" data-step="10" data-unit=" 個"></div></div>
+<!-- 一群點 -->
+<div class="card"><div class="pic"></div></div>
+<div class="params"><div class="param" data-param="n" data-label="失敗率" data-min="0" data-max="100" data-step="5" data-unit="%"></div></div>
+<!-- 時間軸 -->
+<div class="card"><div class="plot"><div class="pic"></div><div class="edge" data-drag="n" data-label="時間" data-min="0" data-max="100" data-unit=" ms"></div></div></div>
+<!-- 長短 -->
+<div class="bar"><div class="seg" role="group" aria-label="做法"><button data-set="n=100">一個一個送</button><button data-set="n=40">一起送</button></div></div>
+<div class="card"><div class="pic"></div></div>
+<!-- 前後對照 -->
+<div class="card"><div class="plot"><div class="pic"></div><div class="edge" data-drag="n" data-label="對照線" data-min="0" data-max="100" data-unit="%"></div></div></div>
+<!-- 路線 -->
+<div class="card"><div class="pic"></div></div>
+<div class="bar"><button class="go" data-next="n" data-max="3">下一步</button><button class="reset" disabled>重置</button></div>
+```
+對應的 `{{JS}}`（一頁只留一種）：
+```js
+// 線
+fig('land',{n:40},(s,el,w)=>{const y=150-s.n*1.2;put(el,w,170,`<path class="ink" d="${ink([[0,150],[w/6,145],[w/2,y],[w*5/6,140],[w,142]])}"/><circle class="dot hot" cx="${w/2}" cy="${y}" r="8"/><text class="st c" x="${w/2}" y="${y-16}">${s.n} 個連著</text>`)});
+// 一群點
+fig('land',{n:20},(s,el,w)=>put(el,w,...crowd(w,100,i=>i<s.n?'hot':'')));
+// 時間軸
+fig('land',{n:55},(s,el,w)=>{put(el,w,...lanes(w,[{n:'瀏覽器',s:[[0,10],[10,80,'wait'],[80,100]]},{n:'伺服器',s:[[15,75,'hot']]}],100,s.n));el.querySelector('.edge').style.left=s.n+'%'});
+// 長短
+fig('land',{n:100},(s,el,w)=>put(el,w,...bars(w,[{n:'等待時間',v:s.n,was:100,u:' ms',k:'hot'},{n:'真正在算',v:30,u:' ms'}],100)));
+// 前後對照
+fig('land',{n:50},(s,el,w)=>{const h=150,f=k=>`<path class="${k?'ink':'clay'}" d="${ink([0,1,2,3,4,5,6].map(i=>[i*w/6,k?96:i%2?30:120]))}"/>`;put(el,w,...split(w,h,s.n,f(0),f(1),['改之前','改之後']));el.querySelector('.edge').style.left=s.n+'%'});
+// 路線
+fig('land',{n:0},(s,el,w)=>put(el,w,...route(w,[['瀏覽器','0 ms'],['快取','2 ms'],['伺服器','30 ms'],['資料庫','90 ms']],s.n)));
+```
+- `crowd(w,總數,i=>種類)`：種類是 `''`、`hot`、`off`、`hollow`，總數不超過 200；數字太大就讓一點代表多個，並寫出來。
+- `lanes(w,列,最大值,現在)`：每列 `{n:名稱,s:[[起,迄,種類]]}`，種類是 `''`、`hot`、`wait`（虛線，在等）；時間線以前的部分填色。最多 4 列。
+- `bars(w,列,最大值)`：每列 `{n:名稱,v:值,u:單位,k:'hot',was:原本的值}`。最多 4 列，第二項以後的 `was` 可省略。
+- `split(w,高,百分比,左邊的圖,右邊的圖,[左名,右名])`：兩邊用同一個尺度畫滿整個寬度。
+- `route(w,[[站名,小字]],走到第幾站)`：從 0 起算，3–5 站，站名 4 個字以內。
+- 這五個都回傳 `[高度, svg 字串]`，用 `put(el,w,...)` 放進圖裡；下半部的圖也能用。要加 `.see` 的標註，就把 `data-note` 的元素接在字串後面。
+
 `{{BODY}}`：
 ```html
 <p>…</p>
@@ -98,16 +154,13 @@ description: "使用者只要提到 Artifact（做、改、看、分享，或說
 </figure>
 <ol class="list"><li><b>先做這件</b><p>一句話。</p></li></ol>
 ```
-`{{JS}}`：
+下半部的 `{{JS}}`：
 ```js
-const put=(el,w,h,s)=>el.querySelector('.pic').innerHTML=`<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${s}</svg>`;
-fig('land',{},(s,el,w)=>{const h=w<520?120:170;/* 3 顆點放在 w/6、w/2、w*5/6 */
-  put(el,w,h,`<path class="ink" d="${ink([[0,130],[w/6,120],[w/2,40],[w*5/6,110],[w,112]])}"/><circle class="dot" cx="${w/2}" cy="40" r="8"/>`)});
 fig('f1',{mode:'sync',ms:10,grid:false},(s,el,w)=>{ /* 只讀 s，把畫面畫成 s 的樣子；w 是圖的內寬；每次改變和視窗縮放都會重跑 */ });
 ```
-- `ink(點陣列, 抖動=1)` 回傳一條通過所有點的手繪線的 `d`，x 由小到大時不會多鼓出一塊；點上的圓要用同一個座標。`pen(點陣列)` 會保留每個轉折，給階梯、尖峰、柱子用。`box(x,y,w,h)` 回傳手繪方框的 `d`，三個都配 `class="ink"`、`thin` 或 `clay`。
+- `ink(點陣列, 抖動=1)` 回傳一條手繪線的 `d`，離每個點最多約 1px，x 由小到大時不會多鼓出一塊；點上的圓用原本的座標。`pen(點陣列)` 會保留每個轉折，給階梯、尖峰、柱子用。`box(x,y,w,h)` 回傳手繪方框的 `d`，三個都配 `class="ink"`、`thin` 或 `clay`。
 - svg 文字的 class：`.st` 深字、`.at` 陶土字、`.mid` 小標、`.big` 大字、`.c` 置中、`.e` 靠右。
-- `data-set` 可一次設多個值：`mode=split;ms=8`。`.edge` 要和圖一起包在 `<div class="plot"><div class="pic"></div><div class="edge" data-drag="ms" data-label="任務長度" data-min="1" data-max="60"></div></div>`，座標才會跟 svg 一致；在 draw 裡設 `left`，直線太長就再設 `top`、`bottom`。拖動換算用 `data-per-px`（每像素多少單位，往左拖變大就給負值），不給就用父層寬度換算。
+- `data-set` 可一次設多個值：`mode=split;ms=8`。`data-next="n" data-max="3"` 每按一次加 1，超過就回到 0。`.edge` 要和圖一起包在 `<div class="plot"><div class="pic"></div><div class="edge" data-drag="ms" data-label="任務長度" data-min="1" data-max="60"></div></div>`，座標才會跟 svg 一致；在 draw 裡設 `left`，直線太長就再設 `top`、`bottom`。拖動換算用 `data-per-px`（每像素多少單位，往左拖變大就給負值），不給就用父層寬度換算。
 - `fig()` 自動處理按下狀態、鍵盤、重置、數值；目錄、泡泡、H 重點模式、小標的淡灰編號也都內建。只有會變的圖才放重置，放在 `.bar` 或 `.params` 的最後。
 
 ## 頁面條件
@@ -148,14 +201,14 @@ fig('f1',{mode:'sync',ms:10,grid:false},(s,el,w)=>{ /* 只讀 s，把畫面畫�
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.8 var(--sans);overflow-x:clip}
-/* top band: small line, spoken headline, one hand-drawn line, three acts */
+/* top band: small line, spoken headline, one hand-drawn figure, two to four acts */
 .top{background:var(--wash);border-bottom:1px solid var(--band);padding:52px 0 40px}
 .w{max-width:860px;margin:0 auto;padding:0 32px}
 .date{margin:0 0 10px;font-size:14px;color:var(--mute)}
 h1,h2{color:var(--strong);margin:0;text-wrap:balance}
 h1{font:600 40px/1.35 var(--serif)}
-.land{max-width:none;margin:18px 0 6px;padding:0;border:0}.land .card{padding:0}
-.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));font-size:14px;line-height:1.7}
+.land{max-width:none;margin:18px 0 6px;padding:0;border:0}.land .card{padding:0}.land .bar,.land .params{margin:8px 0 14px}
+.acts{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);font-size:14px;line-height:1.7}
 .acts>div{padding:2px 22px;border-left:1px solid var(--hair)}.acts>div:first-child{padding-left:0;border-left:0}.acts>div:last-child{padding-right:0}
 .acts b{display:block;color:var(--strong);font-weight:600}.acts p{margin:4px 0 0;color:var(--mute)}
 /* bottom band: the article */
@@ -229,7 +282,7 @@ figcaption{font-size:13.5px;line-height:1.7;color:var(--mute);margin:10px 0 0}
 .rail a,.hlbtn{flex:none;padding:11px 0;margin:0;white-space:nowrap}.rail a span{opacity:1;background:none;padding:0}.rail a::after{display:none}.rail a[aria-current]{box-shadow:inset 0 -2px 0 var(--strong)}}
 @media(max-width:760px){h2{padding-left:28px;max-width:640px}h2::before{right:auto;left:0}}
 @media(max-width:640px){.w{padding:0 20px}.top{padding:34px 0 28px}h1{font-size:30px}main{padding:36px 20px 80px}.rail{padding:0 20px}h2{margin-top:56px}
-.acts{grid-template-columns:minmax(0,1fr)}.acts>div,.acts>div:first-child,.acts>div:last-child{padding:14px 0;border-left:0;border-top:1px solid var(--hair)}.acts>div:first-child{border-top:0}
+.acts{grid-auto-flow:row}.acts>div,.acts>div:first-child,.acts>div:last-child{padding:14px 0;border-left:0;border-top:1px solid var(--hair)}.acts>div:first-child{border-top:0}
 .param{flex-basis:150px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 /* ---- PAGE CSS ---- */
@@ -266,11 +319,11 @@ function fig(id,init,draw){const el=document.getElementById(id),s={...init};cons
       put(v0+(e.clientX-x0)*(p.dataset.perPx?+p.dataset.perPx:(z-a)/w))});
     p.addEventListener('pointerup',e=>{if(x0!==undefined&&!go)jump(e);x0=undefined});p.addEventListener('pointercancel',()=>{if(x0!==undefined&&s[k]!==s0)F.set({[k]:s0});x0=undefined})}
   el.querySelector('.reset')?.addEventListener('click',()=>F.set({...init}));F.sync();F.draw();let lw=innerWidth;addEventListener('resize',()=>{if(innerWidth!==lw){lw=innerWidth;F.draw()}});return F}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-set],[data-toggle]');if(b){const F=Figs[b.dataset.fig||b.closest('figure')?.id];if(!F)return;
-  if(b.dataset.toggle)F.set({[b.dataset.toggle]:!F.s[b.dataset.toggle]});else{const p=kv(b.dataset.set);F.set(b.classList.contains('do')&&F.is(p)?Object.fromEntries(p.map(([k])=>[k,F.init[k]])):Object.fromEntries(p))}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-set],[data-toggle],[data-next]');if(b){const F=Figs[b.dataset.fig||b.closest('figure')?.id];if(!F)return;
+  if(b.dataset.next)F.set({[b.dataset.next]:F.s[b.dataset.next]>=+b.dataset.max?0:F.s[b.dataset.next]+1});else if(b.dataset.toggle)F.set({[b.dataset.toggle]:!F.s[b.dataset.toggle]});else{const p=kv(b.dataset.set);F.set(b.classList.contains('do')&&F.is(p)?Object.fromEntries(p.map(([k])=>[k,F.init[k]])):Object.fromEntries(p))}}
   const t=e.target.closest('.term'),open=tip.dataset.for;closeTip();if(t&&open!==t.id)openTip(t)});
 /* .see: point at a phrase, the matching [data-note] shows on the figure; data-when puts the figure in that state while pointing */
-const see=(b,on)=>{const F=Figs[b.dataset.fig];if(F&&b.dataset.when){if(on&&!b.keep){const p=kv(b.dataset.when);b.keep=Object.fromEntries(p.map(([k])=>[k,F.s[k]]));F.set(Object.fromEntries(p),1)}else if(!on&&b.keep){const k=b.keep;b.keep=null;F.set(k,1)}}
+const see=(b,on)=>{if(on&&pin&&pin!==b)unpin();const F=Figs[b.dataset.fig];if(F&&b.dataset.when){if(on&&!b.keep){const p=kv(b.dataset.when);b.keep=Object.fromEntries(p.map(([k])=>[k,F.s[k]]));F.set(Object.fromEntries(p),1)}else if(!on&&b.keep){const k=b.keep;b.keep=null;F.set(k,1)}}
 b.classList.toggle('on',on);for(const n of $$(`[data-note~="${b.dataset.see}"]`,document.getElementById(b.dataset.fig)))n.classList.toggle('on',on)};
 /* mouse: hover (short delay, so passing over does nothing); touch: tap to show, tap again or elsewhere to hide; keyboard: focus */
 let pin=null;const unpin=()=>{if(pin){const b=pin;pin=null;see(b,false)}};
@@ -299,6 +352,19 @@ function ink(p,j=1,seed=7){let r=seed;const n=()=>((r=r*16807%2147483647)/107374
   for(let i=0;i<q.length-1;i++){const a=q[i-1]||q[i],b=q[i],c=q[i+1],e=q[i+2]||c,h=(c[0]-b[0])/3,s=S(b,c);d+=mono?`C${f(b[0]+h)} ${f(b[1]+h*(m[i]??s))} ${f(c[0]-h)} ${f(c[1]-h*(m[i+1]??s))} ${f(c[0])} ${f(c[1])}`:`C${f(b[0]+(c[0]-a[0])/6)} ${f(b[1]+(c[1]-a[1])/6)} ${f(c[0]-(e[0]-b[0])/6)} ${f(c[1]-(e[1]-b[1])/6)} ${f(c[0])} ${f(c[1])}`}return d}
 function pen(p,j=1,seed=5){let r=seed;const n=()=>((r=r*16807%2147483647)/1073741823-1)*j;return p.map(([x,y],i)=>{if(!i)return`M${x.toFixed(1)} ${y.toFixed(1)}`;const[a,b]=p[i-1],k=Math.min(2,Math.hypot(x-a,y-b)/60);return`Q${((a+x)/2+n()*k).toFixed(1)} ${((b+y)/2+n()*k).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`}).join('')}
 function box(x,y,w,h){const k=(a,b,c,d,s)=>ink([[a,b],[(a+c)/2,(b+d)/2],[c,d]],.9,s);return k(x-1,y,x+w+1,y,3)+k(x+w,y-1,x+w,y+h+1,5)+k(x+w+1,y+h,x-1,y+h,11)+k(x,y+h+1,x,y-1,13)}
+/* ready-made drawings: each returns [height, svg string]; use as put(el,w,...crowd(...)) */
+const put=(el,w,h,s)=>{el.querySelector('.pic').innerHTML=`<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${s}</svg>`};
+function crowd(w,n,kind){const c=Math.max(12,Math.min(26,Math.sqrt(w*130/n))),k=Math.floor(w/c),g=w/k;let r=7,s='';const j=()=>((r=r*16807%2147483647)/1073741823-1)*c*.07;
+  for(let i=0;i<n;i++)s+=`<circle class="${kind(i)==='hollow'?'hollow':'dot '+(kind(i)||'')}" cx="${((i%k+.5)*g+j()).toFixed(1)}" cy="${((Math.floor(i/k)+.5)*c+j()).toFixed(1)}" r="${(c*.33).toFixed(1)}"/>`;return[Math.ceil(n/k)*c,s]}
+function lanes(w,rows,max,t=max){const X=v=>v/max*w;let s='';rows.forEach((o,i)=>{const y=i*58+22;s+=`<text class="st" x="0" y="${y-8}">${o.n}</text>`;
+  for(const[a,b,k]of o.s){const x=X(a)+1,l=X(b)-X(a)-2,d=Math.min(l,X(t)-X(a));if(k==='wait'){s+=`<path class="guide" d="M${x} ${y+13}H${x+l}"/>`;if(d>0)s+=`<path class="thin" stroke-dasharray="2 5" d="M${x} ${y+13}H${x+d}"/>`;continue}
+    if(d>0)s+=`<rect class="${k==='hot'?'tint':'shade'}" x="${x}" y="${y}" width="${d}" height="26"/>`;s+=`<path class="${k==='hot'?'clay':'thin'}" d="${box(x,y,l,26)}"/>`}});return[rows.length*58,s]}
+function bars(w,rows,max){let s='';rows.forEach((o,i)=>{const y=i*60+22,L=v=>v/max*(w-84),l=Math.max(2,L(o.v)),e=Math.max(l,o.was?L(o.was):0);s+=`<text class="st" x="0" y="${y-8}">${o.n}</text><rect class="${o.k==='hot'?'tint':'shade'}" x="1" y="${y}" width="${l}" height="28"/><path class="${o.k==='hot'?'clay':'thin'}" d="${box(1,y,l,28)}"/>`;
+  if(o.was>o.v)s+=`<path class="guide" d="M${l+4} ${y+14}H${e}M${e} ${y}V${y+28}"/>`;s+=`<text class="${o.k==='hot'?'at':'st'}" x="${e+10}" y="${y+19}">${o.v}${o.u||''}</text>`});return[rows.length*60,s]}
+let clipN=0;
+function split(w,h,pct,a,b,names=['','']){const x=pct/100*w,i=++clipN;return[h+26,`<clipPath id="ca${i}"><rect x="0" y="-9" width="${x}" height="${h+18}"/></clipPath><clipPath id="cb${i}"><rect x="${x}" y="-9" width="${w-x}" height="${h+18}"/></clipPath><g clip-path="url(#ca${i})">${a}</g><g clip-path="url(#cb${i})">${b}</g>`+(pct>14?`<text class="st" x="0" y="${h+20}">${names[0]}</text>`:'')+(pct<86?`<text class="st e" x="${w}" y="${h+20}">${names[1]}</text>`:'')]}
+function route(w,stops,at){const n=stops.length,X=i=>(i+.5)*w/n,Y=i=>i%2?34:50,P=stops.map((_,i)=>[X(i),Y(i)]);let s=`<path class="guide" d="${ink(P)}"/>`;if(at>0)s+=`<path class="ink" d="${ink(P.slice(0,at+1))}"/>`;
+  stops.forEach(([a,b],i)=>{s+=`<circle class="${i===at?'dot hot':i<at?'dot':'hollow'}" cx="${X(i)}" cy="${Y(i)}" r="${i===at?12:7}"/><text class="c ${i===at?'at':'st'}" x="${X(i)}" y="88">${a}</text><text class="c" x="${X(i)}" y="106">${b||''}</text>`});return[114,s]}
 /* ---- FIGURES ---- */
 {{JS}}
 </script>
@@ -321,13 +387,19 @@ for f in figs:
     if f not in inits:warn.append(f'#{f} 沒有 fig() 初始化（純靜態圖才可以）')
 for f in inits:
     if f not in figs:bad.append(f"fig('{f}') 找不到對應的 <figure>")
-notes=set(re.findall(r'data-note=\\?["\'`]([^"\'`\\]+)',h));notes={w for n in notes for w in n.split()}
+def noted(x):return{w for n in re.findall(r'data-note=\\?["\'`]([^"\'`\\]+)',x) for w in n.split()}
+notes=noted(h);at=[(m.start(),m[1]) for m in re.finditer(r"\bfig\(\s*['\"]([\w-]+)['\"]",js)]
+shared=noted(js[:at[0][0]] if at else js);own={f:noted(figs[f]) for f in figs}
+for i,(p,f) in enumerate(at):own[f]=own.get(f,set())|noted(js[p:at[i+1][0] if i+1<len(at) else len(js)])
 dyn='dataset.note' in js or "'data-note'" in js or len(re.findall(r'data-note=\\?["\']\$\{',js))>0
 if dyn:warn.append('data-note 是用變數組的，沒辦法核對每個 see 都有標註：改成寫死字串，或自己逐一確認')
 for b in re.findall(r'<button[^>]*class="see"[^>]*>',body):
     f=re.search(r'data-fig="([^"]+)"',b);s=re.search(r'data-see="([^"]+)"',b)
     if not f or f[1] not in figs:bad.append('see 指到不存在的圖：'+b[:90])
     if not s or(s[1] not in notes and not dyn):bad.append('see 沒有對應的 data-note：'+b[:90])
+    elif f and f[1] in figs and s[1] not in own[f[1]] and not dyn:
+        if s[1] in shared:warn.append(f'標註 {s[1]} 寫在共用函式裡，自己確認 #{f[1]} 真的有畫出來')
+        else:bad.append(f'標註 {s[1]} 在別張圖上，不在 #{f[1]}（共用函式要寫在第一個 fig() 之前）：'+b[:90])
 def keys(s):return dict(p.split('=',1) for p in s.split(';') if '=' in p)
 for b in re.findall(r'<button[^>]*class="(?:do|see)"[^>]*>',body):
     f=re.search(r'data-fig="([^"]+)"',b);s=re.search(r'data-(?:set|when)="([^"]+)"',b)
@@ -365,9 +437,14 @@ if not H:bad.append('上半部沒有 h1')
 else:
     t=strip(H[1])
     if re.search(r'[\u4e00-\u9fff]',t) and not 10<=len(t)<=32:warn.append(f'標題 {len(t)} 字（建議 12–28）')
-if 'land' not in figs:bad.append('上半部沒有 id="land" 的手繪線')
-if len(re.findall(r'<b>',top))!=3:bad.append('.acts 要剛好三欄，每欄一個 <b>')
-if not re.search(r'class="(do|see)"',top):warn.append('三欄裡沒有 .do 或 .see，手繪線不會動')
+if 'land' not in figs:bad.append('上半部沒有 id="land" 的圖')
+if not 2<=len(re.findall(r'<b>',top))<=4:bad.append('.acts 要 2–4 欄，每欄一個 <b>')
+land=figs.get('land','');draw=next((js[p:at[i+1][0] if i+1<len(at) else len(js)] for i,(p,f) in enumerate(at) if f=='land'),'')
+if land and not re.search(r'data-(?:set|toggle|param|drag|next)=',land):warn.append('上半部的圖沒有能碰的東西（滑桿、切換、拖曳或按鈕）')
+if 'ink(' in draw and not re.search(r'\b(?:crowd|lanes|bars|split|route)\(',draw):warn.append('上半部用的是線：確認那個量真的連續變化，不是的話換另外五種')
+for k in re.findall(r'data-next="([^"]+)"',body):
+    if not any(re.search(r'\b'+re.escape(k)+r'\s*:',v) for v in inits.values()):bad.append(f'data-next 的 {k} 不在任何圖的初始狀態裡')
+if not re.search(r'class="(do|see)"',top):warn.append('摘要裡沒有 .do 或 .see，按了圖不會跟著動')
 if 'class="list"' not in body:warn.append('最後一節沒有 .list')
 for c in set(re.findall(r'(?:fill|stroke|color|background)\s*[:=]\s*["\']?(#[0-9a-fA-F]{3,8})',css+js)):warn.append(f'寫死的顏色 {c}，深色模式可能看不到，改用 kit 的變數')
 if re.search(r'box-shadow:\s*0|linear-gradient|border-radius:\s*(1[2-9]|[2-9]\d)px',css):warn.append('頁面 CSS 有陰影、漸層或大圓角，和這個版型不合')

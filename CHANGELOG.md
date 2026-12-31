@@ -5,7 +5,7 @@
 ## [Unreleased]
 
 ### Added
-- **`/artifact-style`：晨報風格的 Artifact 版型**：上半部是一句標題、一筆手繪線、三欄摘要，下半部是能邊讀邊操作圖的長文。動手前先問要不要套用；依成品類型決定套用完整版型或只套外觀。只有 `SKILL.md`，頁面樣板 `template.html` 與靜態檢查 `check.py` 收在文末附錄。只管版型，不產生每日晨報。
+- **`/artifact-style`：晨報風格的 Artifact 版型**：上半部是一句標題、一張能操作的手繪圖（線、一群點、時間軸、長短、前後對照、路線，依題目六選一）和 2–4 欄摘要，下半部是能邊讀邊操作圖的長文。動手前先問要不要套用；依成品類型決定套用完整版型或只套外觀。只有 `SKILL.md`，頁面樣板 `template.html` 與靜態檢查 `check.py` 收在文末附錄。只管版型，不產生每日晨報。
 - **`scripts/worktree-cleanup.sh --repo <dir>`**：只處理 `<dir>` 所屬的 repo，判斷與保護和全機盤點相同；repo 可以在 `--root` 之外。測試：`scripts/tests/test_worktree_cleanup.py`。
 
 ### Fixed

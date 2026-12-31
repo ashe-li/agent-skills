@@ -177,7 +177,7 @@ repo 沒有 remote 時，PR 查不到、未推送數算不出來（`?`），腳�
 
 **為什麼可以放心移除**：`git worktree remove` 不刪 branch，只要 branch ref 還在，commit 就還在。乾淨的 branch worktree 移除不會遺失任何 commit。真正會遺失的只有兩種：沒 commit 的修改（dirty），以及 detached HEAD 上沒被任何 branch 包含的 commit（要先確認 `git branch --contains HEAD` 有結果，或 `git cherry` 判定已在 base 上）。dirty 的內容要看實際 diff，不要只看行數；worktree 裡有 `??` 未追蹤檔時，「branch 已 merge」不代表成果都 commit 了，先看那些檔案是什麼。
 
-`local` 的 worktree 由主模型照上面步驟判定後，把判定結果併入同一張表讓使用者核准，核准前先對每個跑 `git -C <path> status --short --untracked-files=all --ignored=matching`，把 `!!` 開頭的忽略檔一起列給使用者看（移除時會一起刪掉，例如 `.env.local`、`.verification/`），有未提交變更或查詢失敗的不列入；之後才用 `git worktree remove <path>`（逐一、具體路徑）處理；腳本本身不會移除它們。背景：KB `worktree-cleanup-no-remote-repo-judge-by-local-base-and-branch-ref-safety`。
+`local` 的 worktree 由主模型照上面步驟判定後，把判定結果併入同一張表讓使用者核准，核准前先對每個跑 `git -C <path> status --short --untracked-files=all --ignored=matching`，把 `!!` 開頭的忽略檔一起列給使用者看（移除時會一起刪掉，例如 `.env.local`、`.verification/`），再跑 `git -C <path> ls-files -v | grep '^[a-zS]'`，有輸出代表有檔案標了 assume-unchanged／skip-worktree，修改不會出現在 status；有未提交變更、有這類標記或查詢失敗的不列入；之後才用 `git worktree remove <path>`（逐一、具體路徑）處理；腳本本身不會移除它們。背景：KB `worktree-cleanup-no-remote-repo-judge-by-local-base-and-branch-ref-safety`。
 
 ### `cleanup --here`：只清當前 repo
 

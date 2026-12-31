@@ -88,7 +88,7 @@ agent-skills 只放引擎與流程；驗證 profile、checklist、既往 RCA 等
 /worktree                  # 列出所有 worktree 狀態
 /worktree create <name>    # 建立新 worktree
 /worktree cleanup          # 跨 repo（全機）清理已 merge 的 worktree；別名 clean／clear／清理／清除
-/worktree cleanup --here   # 只清當前 repo（互動）
+/worktree cleanup --here   # 只清當前 repo（保護與全機相同）
 scripts/worktree-cleanup.sh                 # 跨 repo 批次盤點，dry-run（預設）
 scripts/worktree-cleanup.sh --fetch --apply # 跨 repo 實際清理（只刪目錄、不刪 branch）
 scripts/worktree-cleanup.sh --fetch --apply --only <path> # 只動核准過的路徑

@@ -88,6 +88,10 @@ ONLY_LIST=""   # --only 累積的路徑，換行分隔（路徑可含空白，�
 # 來源：worktree-cleanup-base-branch-detection-fallback.md
 BASE_CANDIDATES="master main hotfix develop develop-v2 develop-v3 develop-v4 dev-v2 dev"
 
+# 外部帶進來的 GIT_DIR 這類變數會蓋過 `git -C`，整支腳本就會去處理另一個 repo（例如從 git hook 裡呼叫）。
+# shellcheck disable=SC2046  # 要拆成多個變數名
+unset $(git rev-parse --local-env-vars 2>/dev/null) || true
+
 while [ $# -gt 0 ]; do
   case "$1" in
     --apply) APPLY=1 ;;

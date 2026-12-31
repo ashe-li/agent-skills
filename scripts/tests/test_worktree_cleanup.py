@@ -338,6 +338,19 @@ class SingleRepoTest(unittest.TestCase):
         self.assertEqual(row_for(result.stdout, w.paths["fresh"])[:2], ["keep", "no-pr"], result.stdout)
         self.assertTrue(w.paths["fresh"].exists())
 
+    def test_inherited_git_dir_does_not_redirect_to_another_repo(self) -> None:
+        w = self.world
+        w.env["GIT_DIR"] = str(w.repo2 / ".git")
+        try:
+            rejected = w.run("--repo", str(w.base))
+            result = w.run("--repo", str(w.repo), "--fetch", "--apply")
+        finally:
+            del w.env["GIT_DIR"]
+        self.assertEqual(rejected.returncode, 1, rejected.stdout)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(w.paths["other"].exists(), result.stdout)
+        self.assertFalse(w.paths["det_pushed"].exists(), result.stdout)
+
     def test_not_a_repo_or_missing_value_is_rejected(self) -> None:
         w = self.world
         for flags in (("--repo", str(w.base)), ("--repo", str(w.base / "nope")), ("--repo",)):

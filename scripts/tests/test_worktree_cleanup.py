@@ -280,6 +280,73 @@ class ApplyTest(unittest.TestCase):
         self.assertTrue(w.paths["merged"].exists())
 
 
+class SingleRepoTest(unittest.TestCase):
+    """--repo：`/worktree cleanup --here` 用的模式，只處理一個 repo，保護與全機相同。"""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.world = World(Path(os.path.realpath(self._tmp.name)))
+        w = self.world
+        # repo2 也放一個可清的，用來證明 --repo 不會動到其他 repo
+        w._wt("other", w.repo2, w.root / "repo2-det", "--detach")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_only_that_repo_is_listed_fetched_and_removed(self) -> None:
+        w = self.world
+        git("remote", "set-url", "origin", str(w.base / "gone.git"), cwd=w.repo2, env=w.env)
+        result = w.run("--repo", str(w.repo), "--fetch", "--apply")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for key in ("det_pushed", "merged"):
+            self.assertFalse(w.paths[key].exists(), key)
+        for key in ("other", "nested"):
+            self.assertTrue(w.paths[key].exists(), key)
+            self.assertIsNone(row_for(result.stdout, w.paths[key]), key)
+        self.assertNotIn("fetch 失敗", result.stderr)
+
+    def test_accepts_linked_worktree_and_repo_outside_root(self) -> None:
+        w = self.world
+        empty = w.base / "empty"
+        empty.mkdir()
+        result = w.run("--root", str(empty), "--repo", str(w.paths["nested"]))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(row_for(result.stdout, w.paths["other"])[0], "remove", result.stdout)
+        self.assertIsNone(row_for(result.stdout, w.paths["merged"]))
+
+    def test_ignored_user_file_is_kept(self) -> None:
+        w = self.world
+        (w.repo / ".git" / "info" / "exclude").write_text(".env.local\n")
+        (w.paths["merged"] / ".env.local").write_text("mine")
+        result = w.run("--repo", str(w.repo), "--fetch", "--apply")
+        self.assertEqual(row_for(result.stdout, w.paths["merged"])[0], "skip-ignored", result.stdout)
+        self.assertTrue((w.paths["merged"] / ".env.local").exists())
+        self.assertFalse(w.paths["det_pushed"].exists())
+
+    def test_evidence_dir_inside_another_repos_worktree_is_refused(self) -> None:
+        w = self.world
+        result = w.run("--repo", str(w.repo), "--fetch", "--apply",
+                       "--evidence-dir", str(w.paths["other"] / "ev"))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("在某個 worktree 內", result.stderr)
+        self.assertTrue(w.paths["merged"].exists())
+
+    def test_new_branch_without_pr_is_kept(self) -> None:
+        w = self.world
+        w._wt("fresh", w.repo, w.root / "repo-fresh", "-b", "feat/fresh")
+        result = w.run("--repo", str(w.repo), "--fetch", "--apply")
+        self.assertEqual(row_for(result.stdout, w.paths["fresh"])[:2], ["keep", "no-pr"], result.stdout)
+        self.assertTrue(w.paths["fresh"].exists())
+
+    def test_not_a_repo_or_missing_value_is_rejected(self) -> None:
+        w = self.world
+        for flags in (("--repo", str(w.base)), ("--repo", str(w.base / "nope")), ("--repo",)):
+            result = w.run("--fetch", "--apply", *flags)
+            self.assertEqual(result.returncode, 1, flags)
+            self.assertIn("--repo 需要", result.stderr)
+        self.assertTrue(w.paths["merged"].exists())
+
+
 class EvidenceTest(unittest.TestCase):
     """.verification/ 被 gitignore，status 看不到，但 git worktree remove 會一起刪掉。"""
 

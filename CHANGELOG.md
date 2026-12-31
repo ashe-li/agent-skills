@@ -4,7 +4,11 @@
 
 ## [Unreleased]
 
+### Added
+- **`scripts/worktree-cleanup.sh --repo <dir>`**：只處理 `<dir>` 所屬的 repo，判斷與保護和全機盤點相同；repo 可以在 `--root` 之外。測試：`scripts/tests/test_worktree_cleanup.py`。
+
 ### Fixed
+- **`/worktree cleanup --here` 改走同一支腳本**：原本由 Claude 直接跑 `git worktree remove`，沒有檢查 `.env.local` 這類忽略檔、未推送 commit、佔用行程與驗收證據。同時拿掉兩個舊行為：沒有 PR 但 commit 已在 base 上的 branch 不再列入清理（剛建立的 worktree 會被誤認），以及「全部清理（含 dirty）」選項。
 - **`scripts/worktree-cleanup.sh` 檢查失敗或看不到時改為保留，不再照刪**：在 macOS（bash 3.2）逐項重現過六種誤刪，都已補上。`--fetch` 失敗的 repo 標 `skip-fetch`；`lsof` 失敗或輸出不完整時全部標 `skip-lsof`；裡面有其他 worktree 或獨立 repo 的標 `skip-nested`（`node_modules`、`.next`、`.venv` 裡的獨立 repo 不查）；有 assume-unchanged／skip-worktree 檔案的標 `skip-hidden`；有 `.env.local` 這類忽略檔的標 `skip-ignored`；`status.showUntrackedFiles=no` 時也看得到未追蹤檔。原因印在該列下方；移除前會再查一次（行程佔用除外，只在開頭掃一次），並確認 HEAD 與盤點時相同。`node_modules`、`.next`、`dist` 等可重建的忽略檔，以及主 checkout 有相同內容的檔案，不擋清理；但可重建目錄裡有 `.env*`、`*.pem` 這類名稱的檔案，或這類名稱的目錄裡有檔案時仍保留（`node_modules`、`.next`、`.venv` 等工具目錄只看最上層的檔案）。測試：`scripts/tests/test_worktree_cleanup.py`。
 
 ## [v3.15.0] - 2026-12-28

@@ -18,6 +18,8 @@
 #   worktree-cleanup.sh --fetch --apply                  # 實際移除判定為 remove 的 worktree
 #   worktree-cleanup.sh --fetch --apply --kill-blockers  # 連佔用行程一起 kill
 #   worktree-cleanup.sh --root <dir>                     # 覆寫找主 repo 的根目錄（預設 ~/Documents）
+#   worktree-cleanup.sh --repo <dir>                     # 只處理 <dir> 所屬的 repo（可以是它的任一
+#                                                        # worktree，也可以在 ROOT 外），判斷與保護不變
 #   worktree-cleanup.sh --fetch --apply --only <path> [--only <path> ...]
 #                                                        # 只動使用者核准過的路徑（完整字串比對，可重複）
 #
@@ -76,6 +78,7 @@
 set -euo pipefail
 
 ROOT="${HOME}/Documents"
+ONLY_REPO=""     # --repo：空值＝ROOT 底下全部 repo
 APPLY=0; DO_FETCH=0; DO_DU=0; KILL_BLOCKERS=0
 EVIDENCE_DIR=""   # --evidence-dir：空值＝有證據檔的 worktree 一律不移除
 ONLY_LIST=""   # --only 累積的路徑，換行分隔（路徑可含空白，所以不用空白分隔）
@@ -94,6 +97,11 @@ while [ $# -gt 0 ]; do
     --root)
       [ -n "${2:-}" ] || { echo "--root 需要一個目錄路徑" >&2; exit 1; }
       ROOT="$2"; shift ;;
+    --repo)
+      # 與 discover_repos 用同一種寫法正規化，後面才能直接比對字串。
+      ONLY_REPO=$(git -C "${2:-/dev/null}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+        || { echo "--repo 需要一個 git repo 裡的目錄" >&2; exit 1; }
+      ONLY_REPO="${ONLY_REPO%/.git}"; shift ;;
     --only)
       [ -n "${2:-}" ] || { echo "--only 需要一個 worktree 路徑" >&2; exit 1; }
       ONLY_LIST="${ONLY_LIST}${2}"$'\n'; shift ;;
@@ -632,7 +640,13 @@ report_orphans() {
 # ── 盤點 ──────────────────────────────────────────────────────────────────────────
 scan_processes
 
-discover_repos | list_worktrees > "$TMP/worktrees.tsv"
+# worktrees.tsv 一律是全部 repo：巢狀檢查與 --evidence-dir 的位置檢查要看得到別的 repo 的 worktree。
+# targets.tsv 才是這次要處理的，--repo 只縮小它。
+{ discover_repos; [ -z "$ONLY_REPO" ] || printf '%s\n' "$ONLY_REPO"; } | list_worktrees > "$TMP/worktrees.tsv"
+while IFS=$'\t' read -r wt parent branch wstate; do
+  [ -n "$ONLY_REPO" ] && [ "$parent" != "$ONLY_REPO" ] && continue
+  printf '%s\t%s\t%s\t%s\n' "$wt" "$parent" "$branch" "$wstate"
+done < "$TMP/worktrees.tsv" > "$TMP/targets.tsv"
 : > "$TMP/orphan_repos.txt"
 
 # 開跑前就檢查，不合格整個中止：等到逐一移除時才查，前面移除掉的 worktree 已經比對不到。
@@ -648,7 +662,7 @@ fi
 : > "$TMP/fetch_failed.txt"
 # 只 fetch 真的有 linked worktree 的 repo；ROOT 下沒 worktree 的 repo 不必動。
 if [ "$DO_FETCH" -eq 1 ]; then
-  cut -f2 "$TMP/worktrees.tsv" | sort -u | while IFS= read -r parent; do
+  cut -f2 "$TMP/targets.tsv" | sort -u | while IFS= read -r parent; do
     echo "fetch: $parent"
     git -C "$parent" fetch --quiet --prune origin </dev/null || {
       echo "  ! fetch 失敗，這個 repo 的 worktree 一律保留：$parent" >&2
@@ -686,10 +700,10 @@ while IFS=$'\t' read -r wt parent branch wstate <&3; do
   else
     n_keep=$((n_keep + 1))
   fi
-done 3< "$TMP/worktrees.tsv"
+done 3< "$TMP/targets.tsv"
 
 echo
-[ "$total" -eq 0 ] && { echo "$ROOT 底下的 repo 找不到任何 linked worktree"; exit 0; }
+[ "$total" -eq 0 ] && { echo "${ONLY_REPO:-$ROOT 底下的 repo} 找不到任何 linked worktree"; exit 0; }
 
 # 硬規則 4：整排 fallback 值＝管線壞了。把壞掉的清單交給人確認，人無從得知它是壞的。
 # 分母只算有 branch、真的查了 PR 的；把 detached / orphan 算進去會稀釋比例，讓故障躲過偵測。
